@@ -67,6 +67,12 @@ func New(dir string, db *store.DB, catalog *dashen.Catalog, tr http.RoundTripper
 }
 func (s *Server) path() string              { return filepath.Join(s.dir, "credential.dat") }
 func (s *Server) Settings() config.Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.prefs }
+func (s *Server) ClearHotkeys() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prefs.MainKey = ""
+	s.prefs.MiniKey = ""
+}
 func (s *Server) Session() map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()

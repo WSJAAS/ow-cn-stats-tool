@@ -11,60 +11,61 @@
 </head>
 <body>
   <header id="bar">
-    <div class="brand normal"><button data-act="collapse" title="展开或收起侧栏" data-i="menu"></button><span class="mark"></span><b>守望战报</b></div>
-    <button class="compact drag" id="drag" data-i="grip" title="拖动小窗"></button>
+    <div class="brand normal"><button type="button" id="collapseBtn" data-act="collapse" title="展开或收起侧栏" aria-expanded="true" data-i="menu"></button><span class="mark"></span><b>守望战报</b></div>
+    <button type="button" class="compact drag" id="drag" data-i="grip" title="拖动小窗"></button>
     <form id="search" role="search" autocomplete="off">
       <span data-i="search"></span>
-      <input id="query" type="text" maxlength="4096" aria-label="查询战网名称或本地玩家" placeholder="战网名#编号，或搜索本地昵称、备注" spellcheck="false" autocomplete="off" aria-controls="results" aria-expanded="false">
+      <input id="query" type="text" maxlength="4096" role="combobox" aria-autocomplete="list" aria-label="查询战网名称或本地玩家" placeholder="战网名#编号，或搜索本地昵称、备注" spellcheck="false" autocomplete="off" aria-controls="results" aria-expanded="false">
       <kbd class="normal">Ctrl K</kbd>
       <button type="submit" data-i="arrow" title="查询"></button>
-      <div id="results" hidden></div>
+      <div id="results" role="listbox" hidden></div>
     </form>
     <nav class="normal">
-      <button data-act="mini" data-i="mini" title="切换置顶小窗"></button>
-      <button data-act="pin" id="pin" data-i="pin" title="主窗口置顶"></button>
-      <button data-act="theme" id="theme" data-i="system" title="切换主题"></button>
-      <button data-act="settings" data-i="gear" title="账号与设置"></button>
+      <button type="button" data-act="mini" data-i="mini" title="切换置顶小窗"></button>
+      <button type="button" data-act="pin" id="pin" data-i="pin" aria-pressed="false" title="主窗口置顶"></button>
+      <button type="button" data-act="theme" id="theme" data-i="system" title="切换主题"></button>
+      <button type="button" data-act="settings" data-i="gear" title="账号与设置"></button>
     </nav>
     <nav class="normal windowActions" aria-label="窗口控制">
-      <button data-act="minimize" data-i="hide" title="最小化"></button>
-      <button data-act="maximize" data-i="maximize" id="maximize" title="最大化"></button>
-      <button data-act="close" data-i="close" title="关闭"></button>
+      <button type="button" data-act="minimize" data-i="hide" title="最小化"></button>
+      <button type="button" data-act="maximize" data-i="maximize" id="maximize" title="最大化"></button>
+      <button type="button" data-act="close" data-i="close" title="关闭"></button>
     </nav>
     <nav class="compact">
-      <button data-act="quick" data-i="list" title="收藏与历史"></button>
-      <button data-act="main" data-i="full" title="返回主窗口"></button>
-      <button data-act="hide" data-i="hide" title="隐藏到托盘"></button>
+      <button type="button" data-act="quick" data-i="list" title="收藏与历史"></button>
+      <button type="button" data-act="main" data-i="full" title="返回主窗口"></button>
+      <button type="button" data-act="hide" data-i="hide" title="隐藏到托盘"></button>
     </nav>
   </header>
   <div id="edges" class="normal" aria-hidden="true"></div>
-  <div id="progress" hidden></div>
+  <div id="progress" popover="manual" hidden></div>
   <div class="layout normal">
-    <aside>
-      <button class="account" id="account" data-act="account" title="账号与登录"></button>
+    <aside id="rail">
+      <button type="button" class="account" id="account" data-act="account" title="账号与登录"></button>
       <div id="library"></div>
-      <button class="sideSettings" data-act="settings"><span data-i="gear"></span>账号与设置</button>
+      <button type="button" class="sideSettings" data-act="settings"><span data-i="gear"></span>账号与设置</button>
     </aside>
+    <div id="scrim" hidden aria-hidden="true"></div>
     <main id="main" tabindex="-1"><div class="boot">正在打开守望战报…</div></main>
   </div>
   <section class="compact miniArea">
     <div id="miniBody"></div>
-    <footer><span id="miniHint">置顶小窗</span><label>透明度 <input type="range" id="alpha" aria-label="小窗不透明度" min="70" max="100" step="1" value="100"></label><output id="alphaValue">100%</output><button id="resize" title="调整大小"></button></footer>
+    <footer><span id="miniHint">置顶小窗</span><label>透明度 <input type="range" id="alpha" aria-label="小窗不透明度" min="70" max="100" step="1" value="100"></label><output id="alphaValue">100%</output><button type="button" id="resize" tabindex="-1" aria-label="调整大小" title="调整大小"></button></footer>
   </section>
   <dialog id="panel" aria-labelledby="panelTitle"></dialog>
   <dialog id="score" aria-labelledby="scoreTitle"></dialog>
   <dialog id="scanPane" aria-labelledby="scanTitle">
     <div class="scanHead">
-      <span class="mark"></span><h2 id="scanTitle">网易大神扫码登录</h2>
+      <span class="mark"></span><h2 id="scanTitle" tabindex="-1">网易大神扫码登录</h2>
       <small class="row"><span data-i="lock"></span>ds.163.com</small>
       <div class="grow"></div>
-      <button data-act="manual" class="link">手动凭据</button>
-      <button data-act="scanClose" data-i="close" title="关闭登录面板"></button>
+      <button type="button" data-act="manual" class="link">手动凭据</button>
+      <button type="button" data-act="scanClose" data-i="close" title="关闭登录面板"></button>
     </div>
     <div class="scanLoading">正在加载网易大神…</div>
-    <div class="scanFoot"><span data-i="scan"></span><span id="scanStatus" role="status" class="grow">正在加载官网登录页…</span><button data-act="qr-refresh" id="newQR">刷新二维码</button><button class="secondary" data-act="check-roles" id="readRoles">已确认，读取角色</button></div>
+    <div class="scanFoot"><span data-i="scan"></span><span id="scanStatus" role="status" class="grow">正在加载官网登录页…</span><button type="button" data-act="qr-refresh" id="newQR">刷新二维码</button><button type="button" class="secondary" data-act="check-roles" id="readRoles">已确认，读取角色</button></div>
   </dialog>
-  <div role="status" id="toast" hidden></div>
+  <div role="status" id="toast" popover="manual" hidden></div>
   <div id="fatal" hidden>本机界面未能连接。请退出守望战报后重新打开。</div>
 </body>
 </html>

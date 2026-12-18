@@ -1,0 +1,189 @@
+// Unit tests for pure frontend formatting, stat aggregation, sorting, filtering and safe view rendering.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  LOG_NAMES,
+  analyzeDetail,
+  avatarUrl,
+  copySummaryText,
+  esc,
+  filterLogs,
+  filterMatches,
+  fmtDate,
+  fmtDuration,
+  fmtInt,
+  fmtPct,
+  isSamePlayer,
+  kdaRatio,
+  rankTier,
+  sortParticipants,
+  summarizeMatches,
+} from '../web/format.js'
+import {
+  renderLibraryView,
+  renderLogsContent,
+  renderLogsShell,
+  renderMainView,
+  renderMatchesSection,
+  renderMiniBody,
+  renderQuickListView,
+  renderScoreDialog,
+  renderSettingsBody,
+} from '../web/views.js'
+
+test('格式化保留零值、容错百分号并对时长小数秒取整', () => {
+  assert.equal(fmtInt(0), '0')
+  assert.equal(fmtInt(''), '—')
+  assert.equal(fmtInt(10452), '10,452')
+  assert.equal(fmtPct(0), '0%')
+  assert.equal(fmtPct('55.56'), '55.6%')
+  assert.equal(fmtPct('57.6%'), '57.6%')
+  assert.equal(fmtPct(''), '—')
+  assert.equal(fmtDuration(804), '13′24″')
+  assert.equal(fmtDuration('804.6'), '13′25″')
+  assert.equal(fmtDuration(0), '')
+  assert.match(fmtDate(1797603300000), /^\d{2}\/\d{2} \d{2}:\d{2}$/)
+  assert.equal(fmtDate('invalid-date'), '—')
+  assert.equal(rankTier('钻石 2'), 'diamond')
+  assert.equal(rankTier('未定级'), 'unranked')
+})
+
+test('头像白名单与同一玩家原地刷新判定', () => {
+  assert.equal(avatarUrl('https://img.166.net/a.png'), 'https://img.166.net/a.png')
+  assert.equal(avatarUrl('https://evil.example/a.png'), '')
+  assert.equal(avatarUrl('javascript:alert(1)'), '')
+  assert.equal(isSamePlayer({ player: { id: '1' } }, { player: { id: '1' } }), true)
+  assert.equal(isSamePlayer({ player: { id: '1' } }, { player: { id: '2' } }), false)
+  assert.equal(isSamePlayer(null, { player: { id: '2' } }), false)
+})
+
+test('近期对局走势汇总与本地筛选保持原始索引不错位', () => {
+  const rows = [
+    { id: 'm1', result: '胜', hero: '天使', kill: '10', assist: '20', death: '2' },
+    { id: 'm2', result: '胜', hero: '猎空', kill: '20', assist: '5', death: '5' },
+    { id: 'm3', result: '负', hero: '天使', kill: '5', assist: '10', death: '5' },
+  ]
+  const sum = summarizeMatches(rows)
+  assert.equal(sum.total, 3)
+  assert.equal(sum.wins, 2)
+  assert.equal(sum.losses, 1)
+  assert.equal(sum.winRate, 67)
+  assert.equal(sum.streakType, '胜')
+  assert.equal(sum.streakCount, 2)
+  assert.equal(sum.avgKda, ((10 + 20 + 20 + 5 + 5 + 10) / 12).toFixed(2))
+  assert.deepEqual(sum.heroes, [
+    { name: '天使', count: 2 },
+    { name: '猎空', count: 1 },
+  ])
+
+  const onlyLoss = filterMatches(rows, { result: '负', hero: '' })
+  assert.equal(onlyLoss.length, 1)
+  assert.equal(onlyLoss[0].index, 2)
+  assert.equal(onlyLoss[0].item.id, 'm3')
+
+  const onlyTracer = filterMatches(rows, { result: 'all', hero: '猎空' })
+  assert.equal(onlyTracer.length, 1)
+  assert.equal(onlyTracer[0].index, 1)
+})
+
+test('单局明细团队汇总、全场峰值与多列排序', () => {
+  const detail = {
+    map: '国王大道',
+    result: '胜',
+    home: '3',
+    away: '2',
+    duration: '804',
+    bans: ['猎空'],
+    enemyBans: [],
+    team: [
+      { id: '1', name: '甲#1111', hero: '天使', rank: '钻石 2', kill: '5', assist: '25', death: '2', damage: '1000', heal: '12000', resist: '0', taken: '2000', received: '1500' },
+      { id: '2', name: '乙#2222', hero: '猎空', rank: '大师 4', kill: '28', assist: '6', death: '4', damage: '14500', heal: '0', resist: '0', taken: '4000', received: '3000' },
+    ],
+    enemy: [
+      { id: '3', name: '丙#3333', hero: '莱因哈特', rank: '钻石 3', kill: '12', assist: '8', death: '7', damage: '9000', heal: '0', resist: '18000', taken: '11000', received: '9500' },
+    ],
+  }
+  const { totals, peaks, uniquePeaks } = analyzeDetail(detail)
+  assert.equal(totals.team.kill, 33)
+  assert.equal(totals.team.damage, 15500)
+  assert.equal(totals.enemy.resist, 18000)
+  assert.equal(peaks.damage, 14500)
+  assert.equal(peaks.heal, 12000)
+  assert.equal(peaks.resist, 18000)
+  assert.equal(uniquePeaks.damage, 14500)
+  // 全员相等时不应标出唯一最高
+  const tieDetail = { team: [{ damage: '100' }, { damage: '100' }, { damage: '100' }], enemy: [] }
+  assert.equal(analyzeDetail(tieDetail).uniquePeaks.damage, 0)
+
+  assert.equal(kdaRatio('5', '25', '2'), 15)
+  const byDmg = sortParticipants(detail.team, 'damage', 'desc')
+  assert.equal(byDmg[0].id, '2')
+  const byKdaAsc = sortParticipants(detail.team, 'kda', 'asc')
+  assert.equal(byKdaAsc[0].id, '2')
+})
+
+test('诊断日志补齐枚举映射并正确筛选', () => {
+  assert.equal(LOG_NAMES.diagnostics, '诊断记录')
+  assert.equal(LOG_NAMES['app-hidden'], '隐藏到托盘')
+  const entries = [
+    { session: 's1', step: 'validate', result: 'ok', at: '2026-12-19T01:00:00Z' },
+    { session: 's1', step: 'matches', result: 'offline', at: '2026-12-19T01:01:00Z' },
+    { session: 's2', step: 'check', result: 'expired', at: '2026-12-19T00:50:00Z' },
+  ]
+  assert.equal(filterLogs(entries, 's1', 'current').length, 2)
+  assert.equal(filterLogs(entries, 's1', 'issue').length, 2)
+  assert.equal(filterLogs(entries, 's1', 'login').length, 2)
+  assert.equal(filterLogs(entries, 's1', 'stats').length, 1)
+})
+
+test('视图层零内联样式、转义恶意文本且增强数据完整呈现', () => {
+  const xss = '<img src=x onerror=alert(1)>#9999'
+  const profile = {
+    player: { id: '1', name: xss, note: '<b>备注</b>', favorite: true },
+    icon: '',
+    title: '时空旅人',
+    level: '0',
+    hours: '12.5',
+    games: '10',
+    win: '60',
+    roles: [{ key: 'tank', current: '钻石 2', peak: '大师 5', games: '10', win: '60', kda: '4.1' }],
+    heroes: [{ name: '天使', games: '8', win: '62.5' }],
+    recent: [],
+  }
+  const matches = [
+    { id: 'm1', map: '国王大道', result: '胜', hero: '天使', home: '3', away: '2', begin: 1797603300000, duration: '804', kill: '10', assist: '20', death: '2', damage: '3000', heal: '11000', resist: '0' },
+    { id: 'm2', map: '多拉多', result: '负', hero: '猎空', home: '1', away: '2', begin: 1797600000000, duration: '610', kill: '18', assist: '4', death: '6', damage: '9800', heal: '0', resist: '0' },
+  ]
+  const htmlOutputs = [
+    renderMainView({ account: { signedIn: true, name: xss, notice: '' }, current: profile, stack: [], profileError: '', favBusy: false }),
+    renderMatchesSection({ matches, mode: 'sport', page: 1, pageEnd: false, listBusy: false, listError: '', filter: { result: 'all', hero: '' } }),
+    renderMatchesSection({ matches: [], mode: 'sport', page: 1, pageEnd: false, listBusy: false, listError: '', filter: { result: 'all', hero: '' } }),
+    renderMiniBody({ account: { signedIn: true }, current: profile, mode: 'sport', listBusy: false, favBusy: false }),
+    renderLibraryView({ favorites: [profile.player], history: [profile.player] }, '1', ''),
+    renderQuickListView({ favorites: [profile.player], history: [profile.player] }, '1'),
+    renderSettingsBody({ signedIn: true, name: xss }, { theme: 'dark', mainKey: '', miniKey: '', exitOnClose: false }),
+    renderLogsShell(),
+    renderLogsContent({ entries: [{ session: 'a', step: 'diagnostics', result: 'cached', at: '2026-12-19T01:00:00Z' }], session: 'a' }, 'current').rowsHtml,
+    renderScoreDialog({
+      info: { map: '国王大道', result: '胜', home: '3', away: '2', duration: '804.4', team: [{ id: '1', name: xss, hero: '天使', rank: '钻石 2', kill: '5', assist: '20', death: '2', damage: '1000', heal: '12000', resist: '0', taken: '1000', received: '1000' }], enemy: [], bans: ['猎空'], enemyBans: [] },
+      selfId: '1',
+      sortState: { key: 'heal', dir: 'desc' },
+    }),
+  ]
+
+  for (const chunk of htmlOutputs) {
+    assert.equal(/\sstyle="/i.test(chunk), false, '不得包含内联 style 属性以兼容 strict style-src')
+    assert.equal(chunk.includes('<img src=x'), false, '必须转义 HTML 注入')
+    assert.equal(chunk.includes('<b>备注</b>'), false, '备注必须转义')
+  }
+
+  // 常用英雄直接展示胜率，空态隐藏筛选栏，记分板呈现团队对比和排序
+  assert.match(htmlOutputs[0], /62\.5%/)
+  assert.match(htmlOutputs[1], /trendBar/)
+  assert.match(htmlOutputs[1], /13′24″/)
+  assert.equal(htmlOutputs[2].includes('trendBar'), false)
+  assert.match(htmlOutputs[9], /teamCompare/)
+  assert.match(htmlOutputs[9], /aria-sort="descending"/)
+  assert.match(copySummaryText(profile), /重装 钻石 2/)
+  assert.equal(esc(`"'&<>`), '&quot;&#39;&amp;&lt;&gt;')
+})

@@ -40,11 +40,10 @@ func (s *Server) Handler(origin, secret string, assets fs.FS) http.Handler {
 	static := http.FileServerFS(assets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Cache-Control", "no-store")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; img-src 'self' data: https://ld5picproxy.ds.163.com https://img.166.net https://d15f34w2p8l1cc.cloudfront.net; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; img-src 'self' data: https://ld5picproxy.ds.163.com https://img.166.net https://d15f34w2p8l1cc.cloudfront.net; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'")
 		if "http://"+r.Host != origin {
 			http.Error(w, "Forbidden", 403)
 			return
@@ -54,9 +53,11 @@ func (s *Server) Handler(origin, secret string, assets fs.FS) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+			h.Set("Cache-Control", "public, max-age=3600")
 			static.ServeHTTP(w, r)
 			return
 		}
+		h.Set("Cache-Control", "no-store")
 		h.Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != "POST" {
 			failure(w, 405, "仅支持本机操作")

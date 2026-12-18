@@ -1,4 +1,4 @@
-#Requires -Version 7
+﻿#Requires -Version 7
 [CmdletBinding()]
 param([switch]$RefreshIcon,[switch]$SkipTests,[string]$Name='OWStats.exe')
 $ErrorActionPreference='Stop'
@@ -15,10 +15,12 @@ try {
         go vet ./...
         if($LASTEXITCODE -ne 0){throw '静态检查失败'}
         if(Get-Command node -ErrorAction SilentlyContinue){
-            node --check web/app.js
-            if($LASTEXITCODE -ne 0){throw '界面语法检查失败'}
-            node --test scripts/signin.test.mjs
-            if($LASTEXITCODE -ne 0){throw '登录测试失败'}
+            foreach($js in @('web/format.js','web/views.js','web/icons.js','web/app.js')){
+                node --check $js
+                if($LASTEXITCODE -ne 0){throw "界面语法检查失败: $js"}
+            }
+            node --test scripts/signin.test.mjs scripts/frontend.test.mjs
+            if($LASTEXITCODE -ne 0){throw '前端测试失败'}
         }
     }
     New-Item -ItemType Directory -Force -Path dist | Out-Null

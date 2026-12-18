@@ -50,11 +50,11 @@ func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
  {"roleType":"dps","lastRankInfo":{"rankName":"Emerald","rankSubTier":1},"maxRankInfo":{"rankName":"Diamond","rankSubTier":3},"matchSum":86,"winRate":"59.3","kda":"3.54"},
  {"roleType":"healer","lastRankInfo":{"rankName":"Master","rankSubTier":4},"maxRankInfo":{"rankName":"Master","rankSubTier":2},"matchSum":117,"winRate":"57.26","kda":"5.18"}],
  "presetsSummaryData":{"winRate":57.6,"matchSum":257},
- "presetsHeroUseSummaryList":[{"heroName":"天使","matchSum":48},{"heroName":"猎空","matchSum":32},{"heroName":"卢西奥","matchSum":25},{"heroName":"莱因哈特","matchSum":22},{"heroName":"雾子","matchSum":18}]}`)
+ "presetsHeroUseSummaryList":[{"heroName":"天使","matchSum":48,"winRate":"62.5"},{"heroName":"猎空","matchSum":32,"winRate":"53.1"},{"heroName":"卢西奥","matchSum":25,"winRate":"56.0"},{"heroName":"莱因哈特","matchSum":22,"winRate":"45.5"},{"heroName":"雾子","matchSum":18,"winRate":"61.1"}]}`)
 	case "queryMatchList":
 		list := []any{}
 		for i := 0; i < 9 && r.URL.Query().Get("page") == "1"; i++ {
-			list = append(list, map[string]any{"matchId": fmt.Sprint(i + 10), "matchRet": []int{1, -1, 1, 1, 1, -1, 0, -1, 1}[i], "mapName": []string{"国王大道", "多拉多", "监测站：直布罗陀"}[i%3], "heroName": []string{"天使", "猎空", "莱因哈特"}[i%3], "beginTs": 1797603300000 - 1800000*i, "teamScore": 3, "opponentScore": 2, "heroDamage": 3921 + i*751, "kill": 15 + i, "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465})
+			list = append(list, map[string]any{"matchId": fmt.Sprint(i + 10), "matchRet": []int{1, -1, 1, 1, 1, -1, 0, -1, 1}[i], "mapName": []string{"国王大道", "多拉多", "监测站：直布罗陀"}[i%3], "heroName": []string{"天使", "猎空", "莱因哈特"}[i%3], "beginTs": 1797603300000 - 1800000*i, "gameTimeSec": 640 + i*53, "teamScore": 3, "opponentScore": 2, "heroDamage": 3921 + i*751, "kill": 15 + i, "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465})
 		}
 		value = list
 	case "queryMatchInfo":
@@ -178,10 +178,21 @@ func TestDesktopWorkflow(t *testing.T) {
 			"js:document.getElementById('toast').hidden=true", "shot:light", "click:favorite", "wait:document.querySelector('.player .starred')",
 			"click:note", "js:document.querySelector('#note').value='好友';document.querySelector('#noteForm').requestSubmit()",
 			"wait:document.querySelector('.player .note')?.textContent==='好友'",
-			"click:detail", "wait:document.querySelectorAll('#score tbody tr').length===10", "shot:detail",
+			"js:document.querySelector('[data-act=\"matchResult\"][data-val=\"胜\"]').click()",
+			"wait:document.querySelectorAll('button.matchRow').length===5",
+			"js:document.querySelector('[data-act=\"matchResult\"][data-val=\"all\"]').click()",
+			"wait:document.querySelectorAll('button.matchRow').length===9",
+			"click:detail", "wait:document.querySelectorAll('#score tbody tr').length===10 && document.activeElement?.id==='scoreTitle'",
+			"js:document.querySelector('#score [data-sort=\"damage\"]').click()",
+			"wait:document.querySelector('#score th[aria-sort=\"descending\"]') && document.querySelector('#score tbody tr td')?.textContent.includes('橘子汽水')",
+			"js:document.querySelector('#score [data-sort=\"damage\"]').click()",
+			"js:document.querySelector('#score [data-sort=\"damage\"]').click()",
+			"shot:detail",
 			"click:chain", "wait:document.querySelector('.player h1')?.textContent.includes('海上来风')",
 			"click:back", "wait:document.querySelector('#score').open", "click:scoreClose",
-			"click:settings", "js:document.querySelector('#selTheme').value='dark';document.querySelector('#settingsForm').requestSubmit()",
+			"click:settings", "wait:document.activeElement?.id==='panelTitle'",
+			"click:check", "wait:document.querySelector('#formInfo')?.textContent.includes('有效') && !document.querySelector('#formError')?.textContent",
+			"js:document.querySelector('#selTheme').value='dark';document.querySelector('#settingsForm').requestSubmit()",
 			"wait:document.documentElement.dataset.theme==='dark'", "js:document.getElementById('toast').hidden=true", "shot:dark",
 			"click:mini", "wait:document.body.classList.contains('mini')", "shot:mini",
 			"wait:document.querySelector('#miniBody').scrollHeight<=document.querySelector('#miniBody').clientHeight",
@@ -190,7 +201,7 @@ func TestDesktopWorkflow(t *testing.T) {
 			"wait:document.querySelector('#query').value===''",
 			"js:document.querySelector('[data-mode=leisure]').click()", "wait:document.querySelector('[data-mode=leisure]').classList.contains('active')",
 			"click:next", "wait:document.querySelector('#toast').textContent.includes('最后一页')",
-			"click:settings", "shot:settings", "click:logs", "wait:document.querySelectorAll('#logRows .logRow').length>3", "shot:logs",
+			"click:settings", "wait:document.getElementById('toast').hidden", "shot:settings", "click:logs", "wait:document.querySelectorAll('#logRows .logRow').length>3", "shot:logs",
 			"click:exportLogs", "wait:document.querySelector('#logExport')?.textContent.includes('.json')",
 			"click:clearLogs", "click:confirmClearLogs", "wait:document.querySelector('#logRows .noData')",
 			"click:settings", "click:logout", "click:logoutYes", "wait:document.querySelector('.welcome')",

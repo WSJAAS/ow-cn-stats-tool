@@ -205,3 +205,27 @@ func TestLogViewDoesNotContainCredentials(t *testing.T) {
 		t.Fatal(r.Body.String())
 	}
 }
+
+func TestStrictCSPAndHotkeyClearSync(t *testing.T) {
+	s := server(t, t.TempDir(), nil)
+	h := s.Handler(origin, secret, os.DirFS("../../web"))
+	staticReq := httptest.NewRequest("GET", origin+"/", nil)
+	sw := httptest.NewRecorder()
+	h.ServeHTTP(sw, staticReq)
+	csp := sw.Header().Get("Content-Security-Policy")
+	if sw.Code != 200 || strings.Contains(csp, "unsafe-inline") || !strings.Contains(csp, "style-src 'self'") {
+		t.Fatalf("静态页 CSP 不符合无内联样式要求: code=%d csp=%s", sw.Code, csp)
+	}
+	if !strings.Contains(sw.Header().Get("Cache-Control"), "max-age=") {
+		t.Fatalf("静态资源缓存头异常: %s", sw.Header().Get("Cache-Control"))
+	}
+	apiRes := request(h, "settings", origin, secret, `{"settings":{"theme":"dark","mainKey":"Ctrl+Shift+O","miniKey":"Ctrl+Shift+M","opacity":100}}`)
+	if apiRes.Code != 200 || apiRes.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("API 响应异常: code=%d cache=%s", apiRes.Code, apiRes.Header().Get("Cache-Control"))
+	}
+	s.ClearHotkeys()
+	statusRes := request(h, "status", origin, secret, "{}")
+	if strings.Contains(statusRes.Body.String(), "Ctrl+Shift+O") {
+		t.Fatalf("热键冲突清空未同步到会话: %s", statusRes.Body.String())
+	}
+}

@@ -92,14 +92,34 @@ test('二维码、重试和失效状态下，官网页面上不存在程序浮�
  await flush()
  assert.equal(panels.size,0)
 })
-test('新的登录码重新计算等待时间，状态码识别遮挡',()=>{
+test('新的登录码重新计算等待时间，状态码识别遮挡且容忍中心小标志',()=>{
  const f=fixture([])
  f.env.document.cookie=''
  f.env.innerWidth=940;f.env.innerHeight=540
  const img={complete:true,naturalWidth:208,getBoundingClientRect:()=>({width:208,height:208,top:159,left:146,right:354,bottom:367})}
  f.env.document.querySelector=()=>img
+ // 仅覆盖正中心 (0.5, 0.5) 的官网小 Logo 不误报遮挡
+ f.env.document.elementFromPoint=(x,y)=>Math.abs(x-250)<8&&Math.abs(y-263)<8?{}:img
+ assert.equal(f.tick().status,'qr-ready')
+ // 覆盖边缘或四象限大块遮挡物仍报 qr-blocked
  f.env.document.elementFromPoint=(x,y)=>x>288&&y>215?{}:img
  assert.equal(f.tick().status,'qr-blocked')
  f.env.document.elementFromPoint=()=>img
  assert.equal(f.tick().status,'qr-ready')
+})
+test('未登录误点重查失败后，仍能恢复感知二维码过期与扫码确认',async()=>{
+ const f=fixture([])
+ f.env.document.cookie=''
+ f.env.innerWidth=940;f.env.innerHeight=540
+ f.env.fetch=async()=>{const e=new Error('timeout');e.name='TimeoutError';throw e}
+ const img={complete:true,naturalWidth:208,getBoundingClientRect:()=>({width:208,height:208,top:159,left:146,right:354,bottom:367})}
+ f.env.document.querySelector=()=>img
+ assert.equal(f.tick().status,'qr-ready')
+ f.env[Symbol.for('owcn.report.dialog')]('check-roles')
+ await flush()
+ const failed=f.tick()
+ assert.equal(failed.status,'retry')
+ assert.equal(failed.event?.result,'timeout')
+ f.env.document.body.innerText='二维码已过期'
+ assert.equal(f.tick().status,'qr-expired')
 })

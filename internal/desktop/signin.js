@@ -45,16 +45,23 @@
     const body=JSON.stringify(request)
     const api=await window.sig.default()
     const signature=JSON.parse(api.gen_sign(body))
-    const res=await fetch('https://inf.ds.163.com/v1/web/'+route,{
-      method:'POST',credentials:'include',redirect:'error',cache:'no-store',
-      signal:AbortSignal.timeout(12000),
-      headers:{
-        'Content-Type':'application/json;charset=UTF-8','GL-ClientType':'61',
-        'GL-DeviceId':localStorage.getItem('ns-client-id')||localStorage.getItem('ds-website-uuid')||'',
-        'GL-Uid':cookie('GOD_UUID'),'GL-X-XSRF-TOKEN':cookie('GL-XSRF-TOKEN'),
-        'GL-CheckSum':signature.sign,'GL-Nonce':String(signature.timestamp)
-      }, body
-    })
+    let res
+    try {
+      res=await fetch('https://inf.ds.163.com/v1/web/'+route,{
+        method:'POST',credentials:'include',redirect:'error',cache:'no-store',
+        signal:AbortSignal.timeout(12000),
+        headers:{
+          'Content-Type':'application/json;charset=UTF-8','GL-ClientType':'61',
+          'GL-DeviceId':localStorage.getItem('ns-client-id')||localStorage.getItem('ds-website-uuid')||'',
+          'GL-Uid':cookie('GOD_UUID'),'GL-X-XSRF-TOKEN':cookie('GL-XSRF-TOKEN'),
+          'GL-CheckSum':signature.sign,'GL-Nonce':String(signature.timestamp)
+        }, body
+      })
+    } catch (err) {
+      feedback.ms=Date.now()-started
+      if(err?.name==='TimeoutError')feedback.result='timeout'
+      throw err
+    }
     feedback.http=res.status
     feedback.ms=Date.now()-started
     const data=await res.json()
@@ -113,6 +120,7 @@
       if(r.width>90&&r.height>90&&r.top>=0&&r.left>=0&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1){
         if(document.elementFromPoint){
           for(const px of [.08,.3,.5,.7,.92])for(const py of [.08,.3,.5,.7,.92]){
+            if(px===.5&&py===.5)continue
             const topEl=document.elementFromPoint(r.left+px*r.width,r.top+py*r.height)
             if(topEl!==img && topEl!==img.parentElement)return 'qr-blocked'
           }
@@ -148,9 +156,11 @@
       if(uid && window.sig?.default && uid!==before){
         before=uid
         roles()
-      }else if(state.status!=='retry'){
+      }else{
         const next=qrStage()
-        if(state.status!==next)render(next,'')
+        if(state.status!=='retry'||(!uid&&['qr-scanned','qr-expired','qr-rejected','qr-blocked'].includes(next))){
+          if(state.status!==next)render(next,'')
+        }
       }
       if(!requested && !uid && !seenQR && Date.now()-start>800){
         const b=[...document.querySelectorAll('button,a,[role=button],span')].find(el=>

@@ -179,6 +179,7 @@ func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) erro
 			if !a.register(a.prefs) {
 				a.prefs.MainKey = ""
 				a.prefs.MiniKey = ""
+				a.backend.ClearHotkeys()
 				a.startupNotice = "热键已被其他程序占用，请在设置中更改"
 			}
 			a.show(false)
@@ -382,6 +383,9 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 	case wmMove:
 		if v != nil {
 			v.NotifyParentWindowPositionChanged()
+		}
+		if isMain && a.login != nil && a.login.view != nil {
+			a.login.view.NotifyParentWindowPositionChanged()
 		}
 	case wmSize:
 		if isMain && w != 1 && a.maximized != (w == 2) {
