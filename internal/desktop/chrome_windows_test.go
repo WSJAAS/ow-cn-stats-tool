@@ -55,6 +55,14 @@ func TestFramelessAndType(t *testing.T) {
 		if err := screenshot(a, "min-width"); err != nil {
 			return err
 		}
+		if err := runSteps(a,
+			"click:collapse", "assert:!document.querySelector('#scrim').hidden",
+			"js:document.querySelector('#scrim').click()", "assert:document.querySelector('#scrim').hidden",
+			"click:collapse", "js:document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))",
+			"assert:document.querySelector('#collapseBtn').getAttribute('aria-expanded')==='false'",
+		); err != nil {
+			return err
+		}
 		if err := onUI(a, func() error {
 			work, dpi := monitorFor(bounds(a.hwnd))
 			relocate(a.hwnd, Place(Placement{}, work, dpi, false), 0)

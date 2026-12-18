@@ -2,8 +2,10 @@ package desktop
 
 import (
 	"errors"
-	"ow-cn-stats-tool/internal/config"
+	"strings"
 	"unsafe"
+
+	"ow-cn-stats-tool/internal/config"
 )
 
 type notifyData struct {
@@ -74,31 +76,48 @@ func (a *App) menu() {
 	}
 }
 func (a *App) unregister() {
-	for i := range 2 {
-		procUnregisterKey.Call(a.hwnd, uintptr(i+1))
+	for i, key := range a.activeKeys {
+		if key != "" {
+			procUnregisterKey.Call(a.hwnd, uintptr(i+1))
+		}
 	}
+	a.activeKeys = [2]string{}
 }
-func (a *App) register(p config.Settings) bool {
+
+// Preferences survive a transient OS conflict. Track the live bindings separately.
+func (a *App) register(p config.Settings) {
+	a.unregister()
 	for i, value := range []string{p.MainKey, p.MiniKey} {
 		if value == "" {
 			continue
 		}
 		k, err := config.ParseKey(value)
-		if err != nil || first(procRegisterKey.Call(a.hwnd, uintptr(i+1), uintptr(k.Mods|0x4000), uintptr(k.Key))) == 0 {
-			a.unregister()
-			return false
+		if err == nil && first(procRegisterKey.Call(a.hwnd, uintptr(i+1), uintptr(k.Mods|0x4000), uintptr(k.Key))) != 0 {
+			a.activeKeys[i] = value
 		}
 	}
-	return true
+}
+func (a *App) hotkeyIssue() string {
+	var conflicts []string
+	if a.activeKeys[0] != a.prefs.MainKey {
+		conflicts = append(conflicts, "主窗")
+	}
+	if a.activeKeys[1] != a.prefs.MiniKey {
+		conflicts = append(conflicts, "小窗")
+	}
+	if len(conflicts) == 0 {
+		return ""
+	}
+	return strings.Join(conflicts, "、") + "热键被占用，本次未启用。已保留原设置。"
 }
 func (a *App) changeSettings(p config.Settings) error {
-	if p.MainKey != a.prefs.MainKey || p.MiniKey != a.prefs.MiniKey {
-		a.unregister()
-		if !a.register(p) {
-			if !a.register(a.prefs) {
-				a.prefs.MainKey = ""
-				a.prefs.MiniKey = ""
-			}
+	mainChanged := p.MainKey != a.prefs.MainKey
+	miniChanged := p.MiniKey != a.prefs.MiniKey
+	if mainChanged || miniChanged || a.hotkeyIssue() != "" {
+		defer a.notify("view", "")
+		a.register(p)
+		if (mainChanged && a.activeKeys[0] != p.MainKey) || (miniChanged && a.activeKeys[1] != p.MiniKey) {
+			a.register(a.prefs)
 			return errors.New("组合键已被占用，请改用其他热键")
 		}
 	}

@@ -34,6 +34,7 @@ type App struct {
 	maximized                                 bool
 	place                                     placements
 	prefs                                     config.Settings
+	activeKeys                                [2]string
 	backend                                   *api.Server
 	queue                                     chan func()
 	done                                      chan struct{}
@@ -176,11 +177,9 @@ func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) erro
 			if !a.tray {
 				a.startupNotice = "托盘不可用，关闭按钮将直接退出"
 			}
-			if !a.register(a.prefs) {
-				a.prefs.MainKey = ""
-				a.prefs.MiniKey = ""
-				a.backend.ClearHotkeys()
-				a.startupNotice = "热键已被其他程序占用，请在设置中更改"
+			a.register(a.prefs)
+			if issue := a.hotkeyIssue(); issue != "" {
+				a.startupNotice = issue
 			}
 			a.show(false)
 			a.backend.Event("window")
@@ -290,7 +289,7 @@ func (a *App) notify(kind, message string) {
 	if !a.ready || a.quitting {
 		return
 	}
-	raw, _ := json.Marshal(map[string]any{"kind": kind, "message": message, "mini": a.mini, "pin": a.pin, "maximized": a.maximized})
+	raw, _ := json.Marshal(map[string]any{"kind": kind, "message": message, "mini": a.mini, "pin": a.pin, "maximized": a.maximized, "hotkeyIssue": a.hotkeyIssue()})
 	a.main.Eval(`if(location.origin==="` + a.origin + `") window.dispatchEvent(new CustomEvent("desktop",{detail:` + string(raw) + `}))`)
 }
 func (a *App) quit() {

@@ -169,7 +169,7 @@ export function fmtPct(value) {
 
 export function fmtDuration(seconds) {
   const n = parseNum(seconds)
-  if (n == null || n <= 0) return ''
+  if (n == null || n < 0) return ''
   const total = Math.round(n)
   return Math.floor(total / 60) + '′' + String(total % 60).padStart(2, '0') + '″'
 }
@@ -248,7 +248,6 @@ export function primaryRoleKey(roles = []) {
 }
 
 export function summarizeMatches(rows = []) {
-  const played = rows.filter(m => m && m.result)
   let wins = 0
   let losses = 0
   let draws = 0
@@ -277,8 +276,8 @@ export function summarizeMatches(rows = []) {
 
   let streakType = ''
   let streakCount = 0
-  for (const m of played) {
-    if (m.result !== '胜' && m.result !== '负') break
+  for (const m of rows) {
+    if (m?.result !== '胜' && m?.result !== '负') break
     if (!streakType) streakType = m.result
     if (m.result === streakType) streakCount++
     else break
@@ -288,13 +287,14 @@ export function summarizeMatches(rows = []) {
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
     .map(([name, count]) => ({ name, count }))
 
+  const played = wins + losses + draws
   return {
     total: rows.length,
-    played: played.length,
+    played,
     wins,
     losses,
     draws,
-    winRate: played.length ? Math.round((wins / played.length) * 100) : null,
+    winRate: played ? Math.round((wins / played) * 100) : null,
     streakType,
     streakCount,
     avgKda: kdaCount ? ((killSum + assistSum) / Math.max(deathSum, 1)).toFixed(2) : null,
@@ -316,43 +316,35 @@ export function filterMatches(rows = [], filter = {}) {
   return out
 }
 
-const DETAIL_METRIC_KEYS = ['damage', 'heal', 'resist', 'taken', 'received']
+export const DETAIL_METRICS = [
+  { key: 'damage', label: '伤害' },
+  { key: 'heal', label: '治疗' },
+  { key: 'resist', label: '抵挡' },
+  { key: 'taken', label: '承伤' },
+  { key: 'received', label: '受疗' },
+]
 
 export function analyzeDetail(info) {
   const team = Array.isArray(info?.team) ? info.team : []
   const enemy = Array.isArray(info?.enemy) ? info.enemy : []
   const sumTeam = list => {
-    const totals = { kill: 0, assist: 0, death: 0, damage: 0, heal: 0, resist: 0 }
-    for (const p of list) {
-      for (const k of Object.keys(totals)) {
-        const n = parseNum(p?.[k])
-        if (n != null) totals[k] += n
-      }
+    const totals = {}
+    for (const key of ['kill', 'assist', 'death', 'damage', 'heal', 'resist']) {
+      const values = list.map(p => parseNum(p?.[key]))
+      totals[key] = values.length && !values.includes(null) ? values.reduce((sum, n) => sum + n, 0) : null
     }
     return totals
   }
-  const peaks = { damage: 0, heal: 0, resist: 0, taken: 0, received: 0 }
-  const peakCounts = { damage: 0, heal: 0, resist: 0, taken: 0, received: 0 }
-  const mins = { damage: Infinity, heal: Infinity, resist: Infinity, taken: Infinity, received: Infinity }
   const all = [...team, ...enemy]
-  for (const p of all) {
-    for (const k of DETAIL_METRIC_KEYS) {
-      const n = parseNum(p?.[k])
-      if (n != null) {
-        if (n > peaks[k]) peaks[k] = n
-        if (n < mins[k]) mins[k] = n
-      }
-    }
-  }
-  for (const p of all) {
-    for (const k of DETAIL_METRIC_KEYS) {
-      const n = parseNum(p?.[k])
-      if (n != null && peaks[k] > 0 && n === peaks[k]) peakCounts[k]++
-    }
-  }
+  const peaks = {}
   const uniquePeaks = {}
-  for (const k of DETAIL_METRIC_KEYS) {
-    uniquePeaks[k] = peaks[k] > 0 && mins[k] < peaks[k] && peakCounts[k] <= 2 ? peaks[k] : 0
+  for (const { key } of DETAIL_METRICS) {
+    const values = all.map(p => parseNum(p?.[key]))
+    const max = Math.max(0, ...values.filter(n => n != null))
+    peaks[key] = max
+    const ties = values.filter(n => n === max).length
+    // Partial columns can scale their bars, but cannot establish a match-wide record.
+    uniquePeaks[key] = values.length > 1 && !values.includes(null) && ties === 1 ? max : 0
   }
   return {
     totals: { team: sumTeam(team), enemy: sumTeam(enemy) },

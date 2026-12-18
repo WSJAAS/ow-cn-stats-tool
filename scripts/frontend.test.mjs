@@ -41,7 +41,7 @@ test('格式化保留零值、容错百分号并对时长小数秒取整', () =>
   assert.equal(fmtPct(''), '—')
   assert.equal(fmtDuration(804), '13′24″')
   assert.equal(fmtDuration('804.6'), '13′25″')
-  assert.equal(fmtDuration(0), '')
+  assert.equal(fmtDuration(0), '0′00″')
   assert.match(fmtDate(1797603300000), /^\d{2}\/\d{2} \d{2}:\d{2}$/)
   assert.equal(fmtDate('invalid-date'), '—')
   assert.equal(rankTier('钻石 2'), 'diamond')
@@ -114,12 +114,41 @@ test('单局明细团队汇总、全场峰值与多列排序', () => {
   // 全员相等时不应标出唯一最高
   const tieDetail = { team: [{ damage: '100' }, { damage: '100' }, { damage: '100' }], enemy: [] }
   assert.equal(analyzeDetail(tieDetail).uniquePeaks.damage, 0)
+  const twoLeaders = { team: [{ damage: 8 }, { damage: 8 }], enemy: [{ damage: 2 }] }
+  assert.equal(analyzeDetail(twoLeaders).uniquePeaks.damage, 0)
+  assert.doesNotMatch(renderScoreDialog({ info: twoLeaders, selfId: 'self', sortState: { key: '' } }), /全场最高/)
 
   assert.equal(kdaRatio('5', '25', '2'), 15)
   const byDmg = sortParticipants(detail.team, 'damage', 'desc')
   assert.equal(byDmg[0].id, '2')
   const byKdaAsc = sortParticipants(detail.team, 'kda', 'asc')
   assert.equal(byKdaAsc[0].id, '2')
+})
+
+test('记分板不把缺失值当零，也不把局部小计当团队总计', () => {
+  const info = {
+    team: [{ kill: '0', damage: '', heal: '30' }, { kill: '0', damage: null, heal: '' }],
+    enemy: [{ kill: '5', damage: '150', heal: '10' }],
+  }
+  const { totals } = analyzeDetail(info)
+  assert.equal(totals.team.damage, null)
+  assert.equal(totals.team.heal, null)
+  assert.equal(totals.team.kill, 0)
+  assert.equal(analyzeDetail({ team: [] }).totals.team.damage, null)
+  const html = renderScoreDialog({ info, selfId: 'self', sortState: { key: '' } })
+  assert.match(html, /0 击杀 · — 伤害 · — 治疗/)
+  assert.doesNotMatch(html, /我方(伤害|治疗)占比/)
+  assert.match(html, /我方击杀占比 0%/)
+  assert.doesNotMatch(html, /全场最高/)
+})
+
+test('未知赛果不能拼出连胜，也不能进入胜率分母', () => {
+  const sum = summarizeMatches([{ result: '胜' }, { result: '' }, { result: '胜' }, { result: '未知' }])
+  assert.equal(sum.streakCount, 1)
+  assert.equal(sum.winRate, 100)
+  assert.equal(sum.played, 2)
+  assert.equal(fmtDuration('0'), '0′00″')
+  assert.equal(fmtDuration(null), '')
 })
 
 test('诊断日志补齐枚举映射并正确筛选', () => {

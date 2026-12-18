@@ -55,6 +55,7 @@ const state = {
     mini: false,
     pin: false,
     maximized: false,
+    hotkeyIssue: '',
     candidates: [],
     selected: -1,
     composing: false,
@@ -175,6 +176,13 @@ function closeDrawerIfNarrow() {
 }
 
 function closeDialog(el) {
+  if (el === $('score')) {
+    state.tokens.detail++
+    if (state.busy.chainId) state.tokens.profile++
+    state.detail = null
+    state.errors.detail = ''
+    state.busy.chainId = ''
+  }
   if (el.open) el.close()
   el.classList.remove('logPanel')
   el.replaceChildren()
@@ -192,9 +200,6 @@ function closeAll() {
   closeScan()
   closeDialog($('panel'))
   closeDialog($('score'))
-  state.detail = null
-  state.errors.detail = ''
-  state.busy.chainId = ''
 }
 
 function openPanel(title, body, options = {}) {
@@ -441,9 +446,9 @@ async function loadPlayer(target, link = false, refresh = false) {
       state.pageEnd = false
       state.filter = { result: 'all', hero: '' }
     }
+    state.busy.chainId = ''
     closeAll()
     state.current = profile
-    state.detail = null
     state.scoreSort = { key: '', dir: 'desc' }
     state.errors.profile = ''
     state.errors.list = ''
@@ -480,6 +485,8 @@ async function loadPlayer(target, link = false, refresh = false) {
 
 async function loadMatches(nextMode, nextPage, refresh = false) {
   if (!state.current) return
+  // A detail belongs to one list. Do not let a late reply cover another page.
+  state.tokens.detail++
   const token = ++state.tokens.matches
   const ownerId = state.current.player.id
   state.busy.list = true
@@ -524,7 +531,7 @@ async function loadMatches(nextMode, nextPage, refresh = false) {
 
 async function showDetail(index) {
   const m = state.matches[index]
-  if (!m || !state.current) return
+  if (!m || !state.current || state.busy.list) return
   const token = ++state.tokens.detail
   const ownerId = state.current.player.id
   startBusy()
@@ -606,7 +613,7 @@ function openLogin(manual = false) {
 }
 
 function openSettings() {
-  openPanel('账号与设置', renderSettingsBody(state.account, state.prefs))
+  openPanel('账号与设置', renderSettingsBody(state.account, state.prefs, state.ui.hotkeyIssue))
 }
 
 function openConfirm(title, text, act, caption) {
@@ -1008,9 +1015,6 @@ async function handleAction(el) {
       break
     case 'scoreClose':
       closeDialog($('score'))
-      state.detail = null
-      state.errors.detail = ''
-      state.busy.chainId = ''
       break
     case 'panelClose':
       closeDialog($('panel'))
@@ -1035,18 +1039,9 @@ $('scanPane').addEventListener('cancel', e => {
 
 for (const id of ['panel', 'score']) {
   const el = $(id)
-  el.addEventListener('cancel', () => {
-    if (id === 'score') {
-      state.detail = null
-      state.errors.detail = ''
-      state.busy.chainId = ''
-    }
-    setTimeout(() => {
-      if (!el.open) {
-        el.classList.remove('logPanel')
-        el.replaceChildren()
-      }
-    }, 0)
+  el.addEventListener('cancel', e => {
+    e.preventDefault()
+    closeDialog(el)
   })
   el.addEventListener('mousedown', e => {
     backdropDownTarget = e.target === el && isOutsideRect(el, e) ? el : null
@@ -1054,14 +1049,7 @@ for (const id of ['panel', 'score']) {
   el.addEventListener('click', e => {
     const matched = backdropDownTarget === el && e.target === el && isOutsideRect(el, e)
     backdropDownTarget = null
-    if (matched) {
-      closeDialog(el)
-      if (id === 'score') {
-        state.detail = null
-        state.errors.detail = ''
-        state.busy.chainId = ''
-      }
-    }
+    if (matched) closeDialog(el)
   })
 }
 
@@ -1188,6 +1176,7 @@ addEventListener('desktop', e => {
     state.ui.mini = Boolean(info.mini)
     state.ui.pin = Boolean(info.pin)
     state.ui.maximized = Boolean(info.maximized)
+    state.ui.hotkeyIssue = info.hotkeyIssue || ''
     document.body.classList.toggle('mini', state.ui.mini)
     document.body.classList.toggle('maximized', state.ui.maximized)
     $('maximize').innerHTML = icon(state.ui.maximized ? 'restore' : 'maximize')
@@ -1206,6 +1195,7 @@ addEventListener('desktop', e => {
   if (info.kind === 'login-error') {
     closeScan()
     state.errors.profile = info.message
+    state.errors.retryProfile = () => openLogin()
     renderAll()
     toast(info.message)
   }

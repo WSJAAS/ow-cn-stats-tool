@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -206,7 +207,7 @@ func TestLogViewDoesNotContainCredentials(t *testing.T) {
 	}
 }
 
-func TestStrictCSPAndHotkeyClearSync(t *testing.T) {
+func TestStrictCSPAndCachePolicy(t *testing.T) {
 	s := server(t, t.TempDir(), nil)
 	h := s.Handler(origin, secret, os.DirFS("../../web"))
 	staticReq := httptest.NewRequest("GET", origin+"/", nil)
@@ -219,13 +220,21 @@ func TestStrictCSPAndHotkeyClearSync(t *testing.T) {
 	if !strings.Contains(sw.Header().Get("Cache-Control"), "max-age=") {
 		t.Fatalf("静态资源缓存头异常: %s", sw.Header().Get("Cache-Control"))
 	}
-	apiRes := request(h, "settings", origin, secret, `{"settings":{"theme":"dark","mainKey":"Ctrl+Shift+O","miniKey":"Ctrl+Shift+M","opacity":100}}`)
+	apiRes := request(h, "status", origin, secret, "{}")
 	if apiRes.Code != 200 || apiRes.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("API 响应异常: code=%d cache=%s", apiRes.Code, apiRes.Header().Get("Cache-Control"))
 	}
-	s.ClearHotkeys()
+}
+
+func TestStatusIncludesBothConfiguredHotkeys(t *testing.T) {
+	h := server(t, t.TempDir(), nil).Handler(origin, secret, nil)
+	res := request(h, "settings", origin, secret, `{"settings":{"theme":"dark","mainKey":"Ctrl+Shift+O","miniKey":"Ctrl+Shift+M","opacity":100}}`)
+	if res.Code != 200 {
+		t.Fatal(res.Code)
+	}
 	statusRes := request(h, "status", origin, secret, "{}")
-	if strings.Contains(statusRes.Body.String(), "Ctrl+Shift+O") {
-		t.Fatalf("热键冲突清空未同步到会话: %s", statusRes.Body.String())
+	var snapshot struct{ Settings config.Settings }
+	if statusRes.Code != 200 || json.Unmarshal(statusRes.Body.Bytes(), &snapshot) != nil || snapshot.Settings.MainKey != "Ctrl+Shift+O" || snapshot.Settings.MiniKey != "Ctrl+Shift+M" {
+		t.Fatal("状态接口未返回完整热键配置", statusRes.Code)
 	}
 }

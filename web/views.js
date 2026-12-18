@@ -1,6 +1,7 @@
 // Pure view templates. Zero module state, zero inline style attributes (strict style-src 'self').
 import { icon } from './icons.js'
 import {
+  DETAIL_METRICS,
   LOG_GROUPS,
   LOG_LABELS,
   LOG_NAMES,
@@ -320,7 +321,7 @@ export function renderRoleCards(profile, compact = false) {
         icon(k, 15) +
         '</span> ' +
         ROLE_LABELS[k] +
-        (r.games ? '<small>' + fmtInt(r.games) + ' 场</small>' : '') +
+        (parseNum(r.games) != null ? '<small>' + fmtInt(r.games) + ' 场</small>' : '') +
         '</div>' +
         '<div class="rankRow"><span class="emblem" data-tier="' +
         tier +
@@ -365,7 +366,7 @@ function renderHeroChips(heroes = []) {
         '"><strong>' +
         esc(h.name || '未知') +
         '</strong>' +
-        (h.games ? '<small>' + fmtInt(h.games) + ' 场</small>' : '') +
+        (parseNum(h.games) != null ? '<small>' + fmtInt(h.games) + ' 场</small>' : '') +
         (hasWin ? '<small class="heroWin tone-' + (tone || 'mid') + '">' + winText + '</small>' : '') +
         '</span>'
       )
@@ -376,7 +377,7 @@ function renderHeroChips(heroes = []) {
 export function renderMainView({ account, current, stack, profileError, favBusy }) {
   const banner = profileError || account.notice
   const bannerHtml = banner
-    ? noticeHtml(banner, account.signedIn ? 'retry' : 'manual', account.signedIn ? '重试' : '登录')
+    ? noticeHtml(banner, profileError ? 'retry' : 'login', profileError ? '重试' : '登录')
     : ''
   if (!current) return bannerHtml + renderWelcomeView(account)
   const overallText =
@@ -487,7 +488,7 @@ export function renderMatchesSection({ matches, mode, page, pageEnd, listBusy, l
       (summary.draws ? ' ' + summary.draws + '平' : '') +
       '</span>' +
       (summary.winRate != null ? '<span class="sep">·</span><span>胜率 <b>' + summary.winRate + '%</b></span>' : '') +
-      (summary.avgKda ? '<span class="sep">·</span><span>均 KDA <b>' + summary.avgKda + '</b></span>' : '') +
+      (summary.avgKda ? '<span class="sep">·</span><span>综合 KDA <b>' + summary.avgKda + '</b></span>' : '') +
       streak +
       '</div>' +
       (matches.length > 1
@@ -509,7 +510,7 @@ export function renderMatchesSection({ matches, mode, page, pageEnd, listBusy, l
         '<button type="button" class="matchRow" data-act="detail" data-index="' +
         index +
         '" ' +
-        (m.id ? '' : 'disabled') +
+        (m.id && !listBusy ? '' : 'disabled') +
         '>' +
         '<span class="row">' +
         resultPill(m.result) +
@@ -640,27 +641,20 @@ export function miniHintText({ current, mode, profileError, listError, listBusy 
   return '近 ' + last.length + ' 场' + activeMode
 }
 
-const SORTABLE_COLUMNS = [
-  { key: 'kda', label: '击 / 助 / 死' },
-  { key: 'damage', label: '伤害' },
-  { key: 'heal', label: '治疗' },
-  { key: 'resist', label: '抵挡' },
-  { key: 'taken', label: '承伤' },
-  { key: 'received', label: '受疗' },
-]
+const SORTABLE_COLUMNS = [{ key: 'kda', label: '击 / 助 / 死' }, ...DETAIL_METRICS]
 
 function renderTeamCompare(totals) {
   const rows = [
     ['击杀', totals.team.kill, totals.enemy.kill],
     ['伤害', totals.team.damage, totals.enemy.damage],
     ['治疗', totals.team.heal, totals.enemy.heal],
-  ].filter(([, a, b]) => a > 0 || b > 0)
+  ].filter(([, a, b]) => a != null || b != null)
   if (!rows.length) return ''
   return (
     '<div class="teamCompare" aria-label="双方团队总数据对比">' +
     rows
       .map(([label, a, b]) => {
-        const pct = a + b > 0 ? Math.round((a / (a + b)) * 100) : 50
+        const pct = a != null && b != null && a + b > 0 ? Math.round((a / (a + b)) * 100) : null
         return (
           '<div class="cmpItem">' +
           '<div class="cmpNums"><b class="teamVal">' +
@@ -670,13 +664,8 @@ function renderTeamCompare(totals) {
           '</span><b class="enemyVal">' +
           fmtInt(b) +
           '</b></div>' +
-          '<progress class="vsBar" value="' +
-          pct +
-          '" max="100" aria-label="我方' +
-          label +
-          '占比 ' +
-          pct +
-          '%"></progress></div>'
+          (pct == null ? '' : `<progress class="vsBar" value="${pct}" max="100" aria-label="我方${label}占比 ${pct}%"></progress>`) +
+          '</div>'
         )
       })
       .join('') +
@@ -784,11 +773,7 @@ export function renderScoreDialog({ info, selfId, sortState, chainBusyId = '', d
             '">' +
             fmtKda(v) +
             '</td>' +
-            metricCell(v.damage, 'damage') +
-            metricCell(v.heal, 'heal') +
-            metricCell(v.resist, 'resist') +
-            metricCell(v.taken, 'taken') +
-            metricCell(v.received, 'received') +
+            DETAIL_METRICS.map(({ key }) => metricCell(v[key], key)).join('') +
             '</tr>'
           )
         })
@@ -833,7 +818,7 @@ export function renderManualLoginBody() {
   )
 }
 
-export function renderSettingsBody(account, prefs) {
+export function renderSettingsBody(account, prefs, hotkeyIssue = '') {
   const keyField = (id, title, value, hint) =>
     '<label>' +
     title +
@@ -869,6 +854,7 @@ export function renderSettingsBody(account, prefs) {
     keyField('keyMain', '主窗显隐', prefs.mainKey, 'Ctrl+Shift+O') +
     keyField('keyMini', '小窗切换', prefs.miniKey, 'Ctrl+Shift+M') +
     '</div>' +
+    (hotkeyIssue ? '<p class="formError">' + esc(hotkeyIssue) + '</p>' : '') +
     '<p class="small">全局热键默认关闭。输入组合键后保存启用，留空即关闭。</p>' +
     '<label class="row"><input id="exitOnClose" type="checkbox"' +
     (prefs.exitOnClose ? ' checked' : '') +

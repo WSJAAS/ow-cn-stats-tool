@@ -2,21 +2,31 @@ package desktop
 
 import (
 	"errors"
-	"golang.org/x/sys/windows"
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"golang.org/x/sys/windows"
+	"ow-cn-stats-tool/internal/config"
+	"ow-cn-stats-tool/web"
 )
 
-func nativeRun(t *testing.T, files fs.FS, tr http.RoundTripper, steps func(*App) error) {
+func nativeRun(t *testing.T, files fs.FS, tr http.RoundTripper, steps func(*App) error, initial ...config.Settings) {
 	t.Helper()
 	if os.Getenv("OW_TEST_NATIVE") != "1" {
 		t.Skip("需要交互式 Windows 桌面")
 	}
 	a := &App{class: "OWCN.Tests." + t.Name(), dir: t.TempDir()}
+	if len(initial) > 0 {
+		if err := config.Save(filepath.Join(a.dir, "settings.json"), initial[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	done := make(chan error, 1)
 	var browser windows.Handle
 	a.onReady = func() {
@@ -60,6 +70,53 @@ func onUI(a *App, fn func() error) error {
 	case <-time.After(5 * time.Second):
 		return errors.New("界面超时")
 	}
+}
+
+func TestHotkeyConflict(t *testing.T) {
+	if os.Getenv("OW_TEST_NATIVE") != "1" {
+		t.Skip("需要交互式 Windows 桌面")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	p := config.Default()
+	p.MainKey, p.MiniKey = "Ctrl+Alt+Shift+F10", "Ctrl+Alt+Shift+F11"
+	reserve := func(id uintptr, hotkey string) bool {
+		key, e := config.ParseKey(hotkey)
+		return e == nil && first(procRegisterKey.Call(0, id, uintptr(key.Mods|0x4000), uintptr(key.Key))) != 0
+	}
+	if !reserve(81, p.MainKey) {
+		t.Skip("测试用的主热键已被其他程序占用")
+	}
+	defer procUnregisterKey.Call(0, 81)
+	if !reserve(82, p.MiniKey) {
+		t.Skip("测试用的小窗热键已被其他程序占用")
+	}
+	procUnregisterKey.Call(0, 82)
+	nativeRun(t, web.Files, mockReports{}, func(a *App) error {
+		if err := runSteps(a, "click:theme", "wait:document.documentElement.dataset.theme==='light'", "click:settings"); err != nil {
+			return err
+		}
+		stored := config.Load(filepath.Join(a.dir, "settings.json"))
+		if stored.MainKey != p.MainKey || stored.MiniKey != p.MiniKey {
+			return errors.New("切换主题覆盖了用户已保存的热键")
+		}
+		if err := onUI(a, func() error {
+			if reserve(82, p.MiniKey) {
+				procUnregisterKey.Call(0, 82)
+				return errors.New("可用的小窗热键也被停用")
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		if err := runSteps(a, "assert:document.querySelector('#keyMain').value==='Ctrl+Alt+Shift+F10' && document.querySelector('#keyMini').value==='Ctrl+Alt+Shift+F11'", "assert:document.querySelector('#panel').textContent.includes('主窗热键')"); err != nil {
+			return err
+		}
+		if err := onUI(a, func() error { procUnregisterKey.Call(0, 81); return nil }); err != nil {
+			return err
+		}
+		return runSteps(a, "js:document.querySelector('#settingsForm').requestSubmit()", "wait:!document.querySelector('#panel').open", "click:settings", "assert:!document.querySelector('#panel').textContent.includes('主窗热键')")
+	}, p)
 }
 
 func TestHostBoot(t *testing.T) {

@@ -262,7 +262,7 @@ func (a *App) show(mini bool) {
 	a.notify("view", "")
 }
 func (a *App) hide() {
-	if !a.tray && a.prefs.MainKey == "" && a.prefs.MiniKey == "" {
+	if !a.tray && a.activeKeys == [2]string{} {
 		a.notify("warn", "系统托盘不可用，已改为最小化")
 		procShow.Call(a.hwnd, 6)
 		return

@@ -180,6 +180,9 @@ func TestDesktopWorkflow(t *testing.T) {
 			"wait:document.querySelector('.player .note')?.textContent==='好友'",
 			"js:document.querySelector('[data-act=\"matchResult\"][data-val=\"胜\"]').click()",
 			"wait:document.querySelectorAll('button.matchRow').length===5",
+			"js:document.querySelector('#heroFilter').value='天使';document.querySelector('#heroFilter').dispatchEvent(new Event('change',{bubbles:true}))",
+			"assert:document.querySelectorAll('button.matchRow').length===2 && document.querySelectorAll('button.matchRow')[1].dataset.index==='3'",
+			"js:document.querySelector('#heroFilter').value='';document.querySelector('#heroFilter').dispatchEvent(new Event('change',{bubbles:true}))",
 			"js:document.querySelector('[data-act=\"matchResult\"][data-val=\"all\"]').click()",
 			"wait:document.querySelectorAll('button.matchRow').length===9",
 			"click:detail", "wait:document.querySelectorAll('#score tbody tr').length===10 && document.activeElement?.id==='scoreTitle'",
@@ -188,14 +191,17 @@ func TestDesktopWorkflow(t *testing.T) {
 			"js:document.querySelector('#score [data-sort=\"damage\"]').click()",
 			"js:document.querySelector('#score [data-sort=\"damage\"]').click()",
 			"shot:detail",
+			"js:document.querySelector('#score [data-sort=\"heal\"]').click()",
 			"click:chain", "wait:document.querySelector('.player h1')?.textContent.includes('海上来风')",
-			"click:back", "wait:document.querySelector('#score').open", "click:scoreClose",
+			"click:back", "wait:document.querySelector('#score').open", "assert:document.querySelector('#score th[aria-sort=\"descending\"] [data-sort=\"heal\"]')", "click:scoreClose",
 			"click:settings", "wait:document.activeElement?.id==='panelTitle'",
 			"click:check", "wait:document.querySelector('#formInfo')?.textContent.includes('有效') && !document.querySelector('#formError')?.textContent",
 			"js:document.querySelector('#selTheme').value='dark';document.querySelector('#settingsForm').requestSubmit()",
 			"wait:document.documentElement.dataset.theme==='dark'", "js:document.getElementById('toast').hidden=true", "shot:dark",
 			"click:mini", "wait:document.body.classList.contains('mini')", "shot:mini",
 			"wait:document.querySelector('#miniBody').scrollHeight<=document.querySelector('#miniBody').clientHeight",
+			"js:document.querySelector('.miniMode').click()", "wait:document.querySelector('.miniMode').textContent==='休闲'",
+			"js:document.querySelector('.miniMode').click()", "wait:document.querySelector('.miniMode').textContent==='竞技'",
 			"click:main", "wait:!document.body.classList.contains('mini')",
 			"js:document.querySelector('#query').value='好友';document.querySelector('#search').requestSubmit()",
 			"wait:document.querySelector('#query').value===''",
@@ -206,30 +212,113 @@ func TestDesktopWorkflow(t *testing.T) {
 			"click:clearLogs", "click:confirmClearLogs", "wait:document.querySelector('#logRows .noData')",
 			"click:settings", "click:logout", "click:logoutYes", "wait:document.querySelector('.welcome')",
 		}
-		for _, step := range steps {
-			typ, v, _ := strings.Cut(step, ":")
-			var err error
-			switch typ {
-			case "shot":
-				err = screenshot(a, v)
-			case "wait":
-				err = waitJS(a, v)
-			case "js":
-				_, err = js(a, v)
-			case "click":
-				code := fmt.Sprintf(`(()=>{const b=[...document.querySelectorAll('[data-act="%s"]')].find(el=>el.getClientRects().length);if(!b)return false;b.click();return true})()`, v)
-				var got string
-				got, err = js(a, code)
-				if err == nil && got != "true" {
-					err = fmt.Errorf("找不到按钮 %s", v)
-				}
-			}
-			if err != nil {
-				return fmt.Errorf("%s: %w", step, err)
-			}
-		}
-		return nil
+		return runSteps(a, steps...)
 	})
+}
+
+func runSteps(a *App, steps ...string) error {
+	for _, step := range steps {
+		typ, v, _ := strings.Cut(step, ":")
+		var err error
+		switch typ {
+		case "shot":
+			err = screenshot(a, v)
+		case "wait":
+			err = waitJS(a, v)
+		case "assert":
+			var got string
+			got, err = js(a, "Boolean("+v+")")
+			if err == nil && got != "true" {
+				err = errors.New("断言不成立")
+			}
+		case "js":
+			_, err = js(a, v)
+		case "click":
+			code := fmt.Sprintf(`(()=>{const b=[...document.querySelectorAll('[data-act="%s"]')].find(el=>el.getClientRects().length);if(!b)return false;b.click();return true})()`, v)
+			var got string
+			got, err = js(a, code)
+			if err == nil && got != "true" {
+				err = fmt.Errorf("找不到按钮 %s", v)
+			}
+		default:
+			return fmt.Errorf("未知测试步骤 %q", typ)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", step, err)
+		}
+	}
+	return nil
+}
+
+// Delay one response after the mock server has handled it, so these tests
+// control completion order without timing assumptions or external requests.
+func TestLateResponses(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		steps []string
+	}{
+		{"mode", []string{
+			"js:hold('detail')", "click:detail", "wait:window.releaseResponse",
+			"js:document.querySelector('[data-mode=leisure]').click()",
+			"wait:document.querySelector('[data-mode=leisure].active')",
+			"js:releaseResponse()", "wait:document.querySelector('#progress').hidden",
+			"assert:!document.querySelector('#score').open",
+		}},
+		{"cancel-chain", []string{
+			"click:detail", "wait:document.querySelector('#score').open",
+			"js:hold('profile')", "click:chain", "wait:window.releaseResponse",
+			"click:scoreClose", "js:releaseResponse()", "wait:document.querySelector('#progress').hidden",
+			"assert:document.querySelector('.player h1').textContent.includes('北港夜航')",
+		}},
+		{"login-retry", []string{
+			"js:window.dispatchEvent(new CustomEvent('desktop',{detail:{kind:'login-error',message:'模拟网络异常'}}))",
+			"js:document.querySelector('main .notice button').click()",
+			"assert:document.querySelector('#scanPane').open && window.loginRequests === 1",
+		}},
+		{"cross-player-retry", []string{
+			"click:detail", "wait:document.querySelector('#score').open", "click:scoreClose",
+			"js:document.querySelector('[data-mode=leisure]').click()", "wait:document.querySelector('[data-mode=leisure].active')",
+			`js:window.fetch=(url,options)=>{
+				if(url!=='/api/profile')return actual(url,options)
+				window.fetch=actual
+				return Promise.resolve(new Response('unavailable',{status:503}))
+			};document.querySelector('#query').value='海上来风#8282';document.querySelector('#search').requestSubmit()`,
+			"wait:document.querySelector('[data-act=retry]')",
+			"assert:document.querySelector('.player h1').textContent.includes('北港夜航') && document.querySelector('[data-mode=leisure].active')",
+			"click:retry", "wait:document.querySelector('.player h1').textContent.includes('海上来风') && document.querySelector('[data-mode=sport].active') && document.querySelectorAll('button.matchRow').length===9 && document.getElementById('progress').hidden",
+		}},
+		{"ime", []string{
+			`js:const q=document.querySelector('#query');q.focus();q.dispatchEvent(new CompositionEvent('compositionstart'))
+			q.value='海上来风#8282';q.dispatchEvent(new InputEvent('input',{isComposing:true}))
+			window.enterAccepted=q.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true,isComposing:true}))`,
+			"assert:!window.enterAccepted && document.querySelector('#results').hidden",
+			"js:q.dispatchEvent(new CompositionEvent('compositionend'))",
+			"wait:!document.querySelector('#results').hidden && document.querySelector('#cand-0')",
+			"js:q.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown'}))",
+			"assert:q.getAttribute('aria-activedescendant')==='cand-0' && document.querySelector('#cand-0').getAttribute('aria-selected')==='true'",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nativeRun(t, web.Files, mockReports{}, func(a *App) error {
+				err := runSteps(a, "wait:document.querySelector('.welcome')", "click:manual",
+					"js:document.querySelector('#role').value='12345';document.querySelector('#token').value='fixture';document.querySelector('#authForm').requestSubmit()",
+					"wait:document.querySelectorAll('button.matchRow').length===9 && document.getElementById('progress').hidden",
+					`js:const actual=window.fetch.bind(window);window.hold=route=>window.fetch=async(url,options)=>{
+						const response=await actual(url,options)
+						if(url==='/api/'+route)await new Promise(resolve=>window.releaseResponse=resolve)
+						return response
+					};window.loginRequests=0;window.fetch=(url,options)=>{
+						if(url!=='/api/window')return actual(url,options)
+						if(JSON.parse(options.body).action==='login')window.loginRequests++
+						return Promise.resolve(Response.json(true))
+					}`)
+				if err != nil {
+					return err
+				}
+				return runSteps(a, tc.steps...)
+			})
+		})
+	}
 }
 
 func TestDisplaysAndControls(t *testing.T) {
