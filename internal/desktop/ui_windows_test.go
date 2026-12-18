@@ -1,0 +1,454 @@
+package desktop
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
+	"ow-cn-stats-tool/web"
+)
+
+// The mock transport is linked into the test binary only.
+type mockReports struct{}
+
+func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
+	var value any
+	id := "12345"
+	name := "北港夜航#12567"
+	if r.URL.Query().Get("token") == "peer" {
+		id = "45678"
+		name = "海上来风#8282"
+	}
+	switch filepath.Base(r.URL.Path) {
+	case "getReport":
+		value = map[string]any{"user": map[string]any{"name": name}}
+	case "searchBnetAccount":
+		var search map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&search)
+		if search["name"] == "海上来风#8282" {
+			id = "45678"
+			name = "海上来风#8282"
+		}
+		value = map[string]any{"bnetId": id, "name": name, "customerToken": "me"}
+	case "queryCard":
+		value = map[string]any{"bnetId": id, "name": name, "title": "时空旅人", "gameTime": "629.7", "level": 32}
+		if r.URL.Path == "/v1/a19ld5tool/queryCard" {
+			value.(map[string]any)["customerToken"] = "me"
+		}
+	case "queryCountInfo":
+		value = json.RawMessage(`{"guideCountData":[
+ {"roleType":"tank","lastRankInfo":{"rankName":"Diamond","rankSubTier":2},"maxRankInfo":{"rankName":"Master","rankSubTier":5},"matchSum":54,"winRate":"55.56","kda":"4.27"},
+ {"roleType":"dps","lastRankInfo":{"rankName":"Emerald","rankSubTier":1},"maxRankInfo":{"rankName":"Diamond","rankSubTier":3},"matchSum":86,"winRate":"59.3","kda":"3.54"},
+ {"roleType":"healer","lastRankInfo":{"rankName":"Master","rankSubTier":4},"maxRankInfo":{"rankName":"Master","rankSubTier":2},"matchSum":117,"winRate":"57.26","kda":"5.18"}],
+ "presetsSummaryData":{"winRate":57.6,"matchSum":257},
+ "presetsHeroUseSummaryList":[{"heroName":"天使","matchSum":48},{"heroName":"猎空","matchSum":32},{"heroName":"卢西奥","matchSum":25},{"heroName":"莱因哈特","matchSum":22},{"heroName":"雾子","matchSum":18}]}`)
+	case "queryMatchList":
+		list := []any{}
+		for i := 0; i < 9 && r.URL.Query().Get("page") == "1"; i++ {
+			list = append(list, map[string]any{"matchId": fmt.Sprint(i + 10), "matchRet": []int{1, -1, 1, 1, 1, -1, 0, -1, 1}[i], "mapName": []string{"国王大道", "多拉多", "监测站：直布罗陀"}[i%3], "heroName": []string{"天使", "猎空", "莱因哈特"}[i%3], "beginTs": 1797603300000 - 1800000*i, "teamScore": 3, "opponentScore": 2, "heroDamage": 3921 + i*751, "kill": 15 + i, "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465})
+		}
+		value = list
+	case "queryMatchInfo":
+		names := []string{"北港夜航#12567", "海上来风#8282", "蓝色信号#6755", "晚风#8878", "橘子汽水#9973", "山茶花#3423", "青柠#3382", "山间有雾#3018", "雁回#3389", "醒着的星#5060"}
+		var players []any
+		for i, n := range names {
+			p := fmt.Sprint(40000 + i)
+			tok := "peer"
+			if i == 0 {
+				p = "12345"
+				tok = "me"
+			} else if i == 1 {
+				p = "45678"
+			}
+			players = append(players, map[string]any{"bnetId": p, "customerToken": tok, "name": n, "heroName": []string{"天使", "猎空", "雾子", "莱因哈特", "半藏"}[i%5], "heroDamage": 3921 + i*751, "kill": 15 + i, "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465, "damageTaken": 4721, "healingTaken": 3629, "rankInfo": map[string]any{"rankName": "Diamond", "rankSubTier": 3}})
+		}
+		value = map[string]any{"mapName": "国王大道", "matchRet": 1, "gameTimeSec": 804, "teamScore": 3, "opponentScore": 2, "teammateList": players[:5], "enemyList": players[5:], "teamBanHeroGuids": []string{"207165582859042819"}}
+	default:
+		return nil, errors.New("测试未授权的接口")
+	}
+	b, _ := json.Marshal(map[string]any{"code": 0, "data": value})
+	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(b))}, nil
+}
+
+func js(a *App, expression string) (string, error) {
+	result := make(chan string, 1)
+	e := onUI(a, func() error {
+		if !readScript(a.main, a.origin, expression, func(s string) { result <- s }) {
+			return errors.New("无法调用测试脚本")
+		}
+		return nil
+	})
+	if e != nil {
+		return "", e
+	}
+	select {
+	case x := <-result:
+		return x, nil
+	case <-time.After(4 * time.Second):
+		return "", errors.New("界面脚本未回调")
+	}
+}
+func waitJS(a *App, expr string) error {
+	until := time.Now().Add(6 * time.Second)
+	for time.Now().Before(until) {
+		v, e := js(a, "Boolean("+expr+")")
+		if e != nil {
+			return e
+		}
+		if v == "true" {
+			return nil
+		}
+		time.Sleep(75 * time.Millisecond)
+	}
+	info, _ := js(a, "[document.body.innerText.slice(0,510),document.querySelector('#formError')?.textContent,document.querySelector('#fatal').hidden]")
+	return fmt.Errorf("未达到 %s，样例界面 %s", expr, info)
+}
+func screenshot(a *App, name string) error {
+	dir := os.Getenv("OW_TEST_SHOTS")
+	if dir == "" {
+		return nil
+	}
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		return e
+	}
+	time.Sleep(220 * time.Millisecond)
+	ch := make(chan error, 1)
+	e := onUI(a, func() error {
+		view := core(a.main)
+		if view == nil {
+			return errors.New("无 WebView")
+		}
+		defer view.call(2)
+		stream := (*comObject)(address(first(windows.NewLazySystemDLL("shlwapi.dll").NewProc("SHCreateMemStream").Call(0, 0))))
+		if stream == nil {
+			return errors.New("无截图缓冲")
+		}
+		handler := handler(func(hr, _ uintptr) {
+			defer stream.call(2)
+			if int32(hr) < 0 {
+				ch <- fmt.Errorf("截图失败 %x", hr)
+				return
+			}
+			var size uint64
+			stream.call(5, 0, 2, ptr(&size))
+			if size == 0 || size > 30<<20 {
+				ch <- fmt.Errorf("截图长度错误 %d", size)
+				return
+			}
+			stream.call(5, 0, 0, 0)
+			data := make([]byte, size)
+			var got uint32
+			stream.call(3, ptr(&data[0]), uintptr(size), ptr(&got))
+			ch <- os.WriteFile(filepath.Join(dir, name+".png"), data[:got], 0600)
+		})
+		defer handler.release()
+		if view.call(30, 0, ptr(stream), ptr(handler)) != 0 {
+			return errors.New("无法请求截图")
+		}
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	select {
+	case e = <-ch:
+		return e
+	case <-time.After(4 * time.Second):
+		return errors.New("截图超时")
+	}
+}
+
+func TestDesktopWorkflow(t *testing.T) {
+	nativeRun(t, web.Files, mockReports{}, func(a *App) error {
+		steps := []string{
+			"wait:document.querySelector('.welcome')", "shot:welcome",
+			"click:theme", "wait:document.documentElement.dataset.theme==='light'",
+			"click:manual",
+			"js:document.querySelector('#role').value='12345';document.querySelector('#token').value='fixture';document.querySelector('#authForm').requestSubmit()",
+			"wait:document.querySelectorAll('button.matchRow').length===9",
+			"js:document.getElementById('toast').hidden=true", "shot:light", "click:favorite", "wait:document.querySelector('.player .starred')",
+			"click:note", "js:document.querySelector('#note').value='好友';document.querySelector('#noteForm').requestSubmit()",
+			"wait:document.querySelector('.player .note')?.textContent==='好友'",
+			"click:detail", "wait:document.querySelectorAll('#score tbody tr').length===10", "shot:detail",
+			"click:chain", "wait:document.querySelector('.player h1')?.textContent.includes('海上来风')",
+			"click:back", "wait:document.querySelector('#score').open", "click:scoreClose",
+			"click:settings", "js:document.querySelector('#selTheme').value='dark';document.querySelector('#settingsForm').requestSubmit()",
+			"wait:document.documentElement.dataset.theme==='dark'", "js:document.getElementById('toast').hidden=true", "shot:dark",
+			"click:mini", "wait:document.body.classList.contains('mini')", "shot:mini",
+			"wait:document.querySelector('#miniBody').scrollHeight<=document.querySelector('#miniBody').clientHeight",
+			"click:main", "wait:!document.body.classList.contains('mini')",
+			"js:document.querySelector('#query').value='好友';document.querySelector('#search').requestSubmit()",
+			"wait:document.querySelector('#query').value===''",
+			"js:document.querySelector('[data-mode=leisure]').click()", "wait:document.querySelector('[data-mode=leisure]').classList.contains('active')",
+			"click:next", "wait:document.querySelector('#toast').textContent.includes('最后一页')",
+			"click:settings", "shot:settings", "click:logs", "wait:document.querySelectorAll('#logRows .logRow').length>3", "shot:logs",
+			"click:exportLogs", "wait:document.querySelector('#logExport')?.textContent.includes('.json')",
+			"click:clearLogs", "click:confirmClearLogs", "wait:document.querySelector('#logRows .noData')",
+			"click:settings", "click:logout", "click:logoutYes", "wait:document.querySelector('.welcome')",
+		}
+		for _, step := range steps {
+			typ, v, _ := strings.Cut(step, ":")
+			var err error
+			switch typ {
+			case "shot":
+				err = screenshot(a, v)
+			case "wait":
+				err = waitJS(a, v)
+			case "js":
+				_, err = js(a, v)
+			case "click":
+				code := fmt.Sprintf(`(()=>{const b=[...document.querySelectorAll('[data-act="%s"]')].find(el=>el.getClientRects().length);if(!b)return false;b.click();return true})()`, v)
+				var got string
+				got, err = js(a, code)
+				if err == nil && got != "true" {
+					err = fmt.Errorf("找不到按钮 %s", v)
+				}
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", step, err)
+			}
+		}
+		return nil
+	})
+}
+
+func TestDisplaysAndControls(t *testing.T) {
+	nativeRun(t, web.Files, mockReports{}, func(a *App) error {
+		var left Rect
+		var dpi int32
+		e := onUI(a, func() error {
+			left, dpi = monitorFor(Rect{-2400, 50, -2300, 150})
+			t.Log("工作区", left, "DPI", dpi)
+			if left.Left >= 0 {
+				return nil
+			}
+			dest := Place(Placement{}, left, dpi, false)
+			relocate(a.hwnd, dest, 0)
+			return nil
+		})
+		if e != nil {
+			return e
+		}
+		if left.Left < 0 {
+			if e = waitJS(a, fmt.Sprintf("Math.abs(devicePixelRatio-%f)<.05 && document.querySelector('main').clientWidth>480", float64(dpi)/96)); e != nil {
+				return e
+			}
+			if e = screenshot(a, "second-screen"); e != nil {
+				return e
+			}
+		}
+		if e = onUI(a, func() error {
+			r := bounds(a.hwnd)
+			t.Log("实测主窗", r, "DPI", dpiOf(a.hwnd))
+			if left.Left < 0 && (r.Left < left.Left || r.Right > left.Right || r.Left >= 0 || dpiOf(a.hwnd) != dpi) {
+				return errors.New("跨屏主窗越界")
+			}
+			a.show(true)
+			a.prefs.Opacity = 70
+			a.applyTop()
+			var alpha byte
+			v := first(user.NewProc("GetLayeredWindowAttributes").Call(a.hwnd, 0, ptr(&alpha), 0))
+			style := first(user.NewProc("GetWindowLongPtrW").Call(a.hwnd, ^uintptr(19)))
+			t.Log("小窗", bounds(a.hwnd), "DPI", dpiOf(a.hwnd), "Alpha", alpha)
+			if v == 0 || alpha != 179 || style&8 == 0 {
+				return errors.New("小窗透明度或置顶错误")
+			}
+			p := a.prefs
+			p.MainKey = "Ctrl+Alt+Shift+F8"
+			p.MiniKey = "Ctrl+Alt+Shift+F9"
+			if e := a.changeSettings(p); e != nil {
+				return e
+			}
+			p.MainKey = ""
+			p.MiniKey = ""
+			if e := a.changeSettings(p); e != nil {
+				return e
+			}
+			return nil
+		}); e != nil {
+			return e
+		}
+		if e = waitJS(a, "document.body.classList.contains('mini') && Math.abs(innerWidth-360)<4"); e != nil {
+			return e
+		}
+		if e = screenshot(a, "mini-highdpi"); e != nil {
+			return e
+		}
+		return onUI(a, func() error {
+			a.show(false)
+			windowProc(a.hwnd, wmClose, 0, 0)
+			if shown(a.hwnd) || !a.tray {
+				return errors.New("关闭未收至托盘")
+			}
+			windowProc(a.hwnd, wmTray, 1, 0x202)
+			if !shown(a.hwnd) {
+				return errors.New("托盘左键未唤起")
+			}
+			return nil
+		})
+	})
+}
+
+func TestOfficialSignInView(t *testing.T) {
+	if os.Getenv("OW_TEST_SIGNIN_PAGE") != "1" {
+		t.Skip("需要显式打开官方登录页")
+	}
+	nativeRun(t, web.Files, mockReports{}, func(a *App) error {
+		if _, e := js(a, `document.querySelector('main [data-act="login"]').click()`); e != nil {
+			return e
+		}
+		time.Sleep(850 * time.Millisecond)
+		deadline := time.Now().Add(24 * time.Second)
+		for time.Now().Before(deadline) {
+			time.Sleep(500 * time.Millisecond)
+			var stage string
+			if e := onUI(a, func() error {
+				if a.login == nil {
+					return errors.New("登录窗口已提前关闭")
+				}
+				stage = a.login.stage
+				if stage != "" {
+					visible := shown(first(user.NewProc("GetWindow").Call(a.login.hwnd, 5)))
+					if !visible || !shown(a.login.hwnd) || first(user.NewProc("GetParent").Call(a.login.hwnd)) != a.hwnd {
+						return errors.New("官网已运行，但没有作为可见控件嵌入主窗口")
+					}
+				}
+				return nil
+			}); e != nil {
+				return e
+			}
+			if stage == "qr-ready" {
+				time.Sleep(2200 * time.Millisecond)
+				evidence := make(chan string, 1)
+				if e := onUI(a, func() error {
+					if a.login == nil {
+						return errors.New("没有登录面板")
+					}
+					if first(user.NewProc("GetWindow").Call(a.hwnd, 5)) != a.login.hwnd {
+						return errors.New("扫码控件被主界面遮挡")
+					}
+					coverage := paintedFraction(a.login.hwnd)
+					t.Logf("登录区非白色像素采样 %.1f%%", coverage*100)
+					if coverage < 0.03 {
+						return errors.New("扫码控件背景空白")
+					}
+					if !readScript(a.login.view, official, `({official:location.origin==="https://ds.163.com",signer:typeof window.sig?.default==="function",appKeyExposed:!!window.__appKey,loginText:/登录/.test(document.body.innerText),scanText:/扫码/.test(document.body.innerText),frames:document.querySelectorAll("iframe").length,qr:[...document.querySelectorAll('canvas,[class*=qrCode],[class*=qrcode],[class*=qrcode] img,iframe')].map(el=>{const r=el.getBoundingClientRect();return [el.tagName,Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height)]}).filter(([k,x,y,w,h])=>w>65&&h>65&&x>=0&&y>=0&&x+w<=innerWidth&&y+h<=innerHeight).slice(0,8)})`, func(r string) { evidence <- r }) {
+						return errors.New("登录页不可用")
+					}
+					return nil
+				}); e != nil {
+					return e
+				}
+				select {
+				case s := <-evidence:
+					t.Log("官网未登录状态", s)
+					if !strings.Contains(s, `"official":true`) || !strings.Contains(s, `"appKeyExposed":false`) || !strings.Contains(s, `"signer":true`) || strings.Contains(s, `"qr":[]`) {
+						return errors.New("官网组件或窗口隔离未就绪")
+					}
+				case <-time.After(3 * time.Second):
+					return errors.New("官网加载超时")
+				}
+				ok := false
+				for _, event := range a.backend.Log.Recent() {
+					if event.HTTP != 0 {
+						t.Log("公开响应", event.Step, event.HTTP)
+					}
+					if event.Step == "website" && event.HTTP == 200 {
+						ok = true
+					}
+				}
+				if !ok {
+					return errors.New("没有记录官网文档响应")
+				}
+				if _, e := js(a, `document.getElementById('newQR').click()`); e != nil {
+					return e
+				}
+				time.Sleep(1600 * time.Millisecond)
+				if e := waitJS(a, `document.getElementById('scanStatus').textContent.includes("扫一扫")`); e != nil {
+					return e
+				}
+				if _, e := js(a, `document.querySelector('#scanPane [data-act="manual"]').click()`); e != nil {
+					return e
+				}
+				if e := waitJS(a, `document.querySelector('#authForm')`); e != nil {
+					return e
+				}
+				time.Sleep(250 * time.Millisecond)
+				return onUI(a, func() error {
+					if a.login != nil {
+						return errors.New("手动模式未释放扫码视图")
+					}
+					return nil
+				})
+			}
+		}
+		return errors.New("未进入官网登录状态")
+	})
+}
+
+// Sample the native client area. Discard all image data without capturing a QR to disk.
+func paintedFraction(h uintptr) float64 {
+	gdi := windows.NewLazySystemDLL("gdi32.dll")
+	dc := first(user.NewProc("GetDC").Call(h))
+	defer user.NewProc("ReleaseDC").Call(h, dc)
+	dst := first(gdi.NewProc("CreateCompatibleDC").Call(dc))
+	defer gdi.NewProc("DeleteDC").Call(dst)
+	var r Rect
+	user.NewProc("GetClientRect").Call(h, ptr(&r))
+	bmp := first(gdi.NewProc("CreateCompatibleBitmap").Call(dc, uintptr(r.Right), uintptr(r.Bottom)))
+	defer gdi.NewProc("DeleteObject").Call(bmp)
+	old := first(gdi.NewProc("SelectObject").Call(dst, bmp))
+	defer gdi.NewProc("SelectObject").Call(dst, old)
+	if first(user.NewProc("PrintWindow").Call(h, dst, 3)) == 0 {
+		return 0
+	}
+	var n, total int
+	get := gdi.NewProc("GetPixel")
+	for y := int32(2); y < r.Bottom; y += 17 {
+		for x := int32(2); x < r.Right; x += 17 {
+			px := first(get.Call(dst, uintptr(x), uintptr(y)))
+			if px&255 < 240 || (px>>8)&255 < 240 || (px>>16)&255 < 240 {
+				n++
+			}
+			total++
+		}
+	}
+	return float64(n) / float64(max(total, 1))
+}
+
+func TestCancelWhileWebViewStarts(t *testing.T) {
+	nativeRun(t, web.Files, mockReports{}, func(a *App) error {
+		for i := 0; i < 3; i++ {
+			if _, e := js(a, `document.querySelector('main [data-act="login"]').click()`); e != nil {
+				return e
+			}
+			time.Sleep(80 * time.Millisecond)
+			if _, e := js(a, `document.querySelector('#scanPane [data-act="manual"]').click()`); e != nil {
+				return e
+			}
+			if e := waitJS(a, `document.querySelector('#authForm')`); e != nil {
+				return e
+			}
+			if _, e := js(a, `document.querySelector('#panel [data-act="panelClose"]').click()`); e != nil {
+				return e
+			}
+			time.Sleep(140 * time.Millisecond)
+		}
+		time.Sleep(1200 * time.Millisecond)
+		return onUI(a, func() error {
+			if a.login != nil || a.opening || !shown(a.hwnd) {
+				return errors.New("取消登录后旧控件仍在运行")
+			}
+			return nil
+		})
+	})
+}

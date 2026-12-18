@@ -1,0 +1,91 @@
+package config_test
+
+import (
+	"os"
+	"ow-cn-stats-tool/internal/config"
+	"path/filepath"
+	"testing"
+)
+
+func TestSettingsAndHotkeys(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "settings.json")
+	p := config.Load(file)
+	if p.MainKey != "" || p.MiniKey != "" || p.ExitOnClose || p.Theme != "system" || p.Opacity != 100 {
+		t.Fatalf("首次启动 %+v", p)
+	}
+	p.MainKey = "Ctrl+Shift+O"
+	p.MiniKey = "Alt+F12"
+	p.Theme = "dark"
+	p.Opacity = 70
+	if e := config.Save(file, p); e != nil || p != config.Load(file) {
+		t.Fatal(e)
+	}
+	for _, bad := range []string{"O", "Alt+F4", "Shift+O", "Ctrl+Ctrl+O", "Ctrl+Shift+o", "Ctrl+A+B", "Win+Q"} {
+		p.MiniKey = bad
+		if config.Save(file, p) == nil {
+			t.Fatal("接受了无效或重复的热键", bad)
+		}
+	}
+	if e := os.WriteFile(file, []byte("{"), 0600); e != nil || config.Load(file) != config.Default() {
+		t.Fatal("损坏配置未恢复默认值")
+	}
+}
+
+func TestFirstRunDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LOCALAPPDATA", home)
+	d, e := config.Directory()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if d != filepath.Join(home, config.Product) {
+		t.Fatal("写入目录错误")
+	}
+	s, e := os.Stat(d)
+	if e != nil || !s.IsDir() {
+		t.Fatal("首次启动未能创建本地目录", e)
+	}
+}
+
+func TestDesktopUserDirectory(t *testing.T) {
+	if os.Getenv("OW_TEST_PATH") != "1" {
+		t.Skip("仅发行版目录验收")
+	}
+	d, e := config.Directory()
+	if e != nil {
+		t.Fatalf("当前用户目录不可用 %v", e)
+	}
+	if d != filepath.Join(os.Getenv("LOCALAPPDATA"), config.Product) {
+		t.Fatal("数据位置与预期不符")
+	}
+	f, e := os.CreateTemp(d, ".write-check-*")
+	if e != nil {
+		t.Fatal(e)
+	}
+	f.Close()
+	if e = os.Remove(f.Name()); e != nil {
+		t.Fatal(e)
+	}
+}
+
+func TestPortableOnUnusableDataRoot(t *testing.T) {
+	root := t.TempDir()
+	exe := filepath.Join(root, "OWStats.exe")
+	home := filepath.Join(root, "unusable")
+	if err := os.WriteFile(home, []byte("unchanged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir, e := config.ResolveDirectory(exe, home)
+	if e != nil || dir != filepath.Join(root, "data") {
+		t.Fatal("便携目录回退失败", dir, e)
+	}
+	if b, e := os.ReadFile(home); e != nil || string(b) != "unchanged" {
+		t.Fatal("覆盖了原始位置")
+	}
+	if e = os.WriteFile(filepath.Join(root, "portable.flag"), nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if next, e := config.ResolveDirectory(exe, t.TempDir()); e != nil || dir != next {
+		t.Fatal("便携标志未生效")
+	}
+}

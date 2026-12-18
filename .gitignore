@@ -1,0 +1,12 @@
+.checks/
+dist/
+data/
+portable.flag
+credential.dat
+*.db
+*.db-*
+*.log
+settings.json
+dict_cache.json
+webview_main/
+signin-*/
