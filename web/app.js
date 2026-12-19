@@ -110,7 +110,7 @@ async function api(action, params = {}) {
       cache: 'no-store',
     })
   } catch {
-    throw Error('本机服务连接中断，请重新打开守望战报')
+    throw Error('本机服务连接中断，请重新打开飞天小鱿')
   }
   let data
   try {

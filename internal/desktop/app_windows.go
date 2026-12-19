@@ -92,7 +92,7 @@ func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) erro
 	}
 	user.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
 	if v, e := webviewloader.GetInstalledVersion(); e != nil || v == "" {
-		return errors.New("需要 Microsoft Edge WebView2 Runtime，请安装后再打开守望战报")
+		return errors.New("需要 Microsoft Edge WebView2 Runtime，请安装后再打开飞天小鱿")
 	}
 	running = a
 	defer a.cleanup.Wait()
@@ -150,7 +150,7 @@ func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) erro
 	a.loadPosition()
 	a.hwnd = a.create(productTitle, destination(a.place.Main, false, Rect{0, 0, 1, 1}))
 	if a.hwnd == 0 {
-		return errors.New("无法创建守望战报窗口")
+		return errors.New("无法创建飞天小鱿窗口")
 	}
 	defer func() {
 		if !a.quitting {

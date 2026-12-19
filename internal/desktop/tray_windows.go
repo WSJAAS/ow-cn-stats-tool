@@ -51,7 +51,7 @@ func (a *App) menu() {
 	}
 	defer user.NewProc("DestroyMenu").Call(handle)
 	add := user.NewProc("AppendMenuW")
-	for i, title := range []string{"打开主窗口", "置顶小窗", "切换主题", "账号与设置", "", "退出守望战报"} {
+	for i, title := range []string{"打开主窗口", "置顶小窗", "切换主题", "账号与设置", "", "退出飞天小鱿"} {
 		if title == "" {
 			add.Call(handle, 0x800, 0, 0)
 			continue

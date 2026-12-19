@@ -31,7 +31,7 @@
     if(status==='choose')document.body.append(box)
     else box.remove?.()
     card.replaceChildren()
-    line('守望战报 · 国服','strong')
+    line('飞天小鱿','strong')
     line(text)
   }
   const cookie = name => {

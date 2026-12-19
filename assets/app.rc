@@ -10,11 +10,11 @@ BEGIN
  BEGIN
   BLOCK "080404b0"
   BEGIN
-   VALUE "FileDescription", "守望战报 · 国服\0"
+   VALUE "FileDescription", "飞天小鱿 · 守望先锋国服战绩工具\0"
    VALUE "FileVersion", "0.1.0\0"
    VALUE "InternalName", "OWStats\0"
    VALUE "OriginalFilename", "OWStats.exe\0"
-   VALUE "ProductName", "守望战报\0"
+   VALUE "ProductName", "飞天小鱿\0"
    VALUE "ProductVersion", "0.1.0\0"
   END
  END

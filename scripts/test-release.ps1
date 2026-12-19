@@ -1,4 +1,4 @@
-#Requires -Version 7
+﻿#Requires -Version 7
 [CmdletBinding()]
 param([string]$Path=(Join-Path $PSScriptRoot '..\dist\OWStats.exe'))
 $ErrorActionPreference='Stop'
@@ -16,5 +16,5 @@ for($i=0;$i -lt 10;$i++){
     if(![Text.Encoding]::Latin1.GetString($bin).Contains($encoded)){throw "EXE 缺少 ICO 资源 $i"}
 }
 $meta=Get-Item -LiteralPath $exe
-if($meta.VersionInfo.ProductName -ne '守望战报'){throw '文件版本信息缺少产品名'}
+if($meta.VersionInfo.ProductName -ne '飞天小鱿'){throw '文件版本信息缺少产品名'}
 [PSCustomObject]@{File=$meta.Name;Bytes=$meta.Length;Architecture='amd64';Subsystem='Windows GUI';Icons=10;SHA256=(Get-FileHash -LiteralPath $exe).Hash}

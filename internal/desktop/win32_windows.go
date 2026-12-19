@@ -44,7 +44,7 @@ var (
 
 const (
 	className    = "OWCN.Stats.Window.1"
-	productTitle = "守望战报 · 国服"
+	productTitle = "飞天小鱿"
 	// Popup, clipping, system menu and standard resize/minimize/maximize,
 	// without WS_CAPTION. The WebView occupies the entire window.
 	styleMain       = 0x820F0000

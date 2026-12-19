@@ -1,4 +1,4 @@
-守望战报 · 国服
+飞天小鱿 · 守望先锋国服战绩工具
 
 请先完整解压到自己的可写文件夹，双击 OWStats.exe。需要 Windows x64 和 Microsoft Edge WebView2 Runtime。程序为本地独立开发的非官方工具，未做代码签名。
 

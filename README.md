@@ -1,6 +1,6 @@
-# 守望战报 · 国服
+# 飞天小鱿
 
-Windows 10/11 x64 桌面小工具，使用 Go、WebView2、SQLite。首版面向网易大神已绑定的国服战网角色。项目独立实现，未连接 Overstats 服务。
+守望先锋国服桌面战绩工具，支持 Windows 10/11 x64，使用 Go、WebView2、SQLite。首版面向网易大神已绑定的国服战网角色。项目独立实现，未连接 Overstats 服务。
 
 ## 从这里开始
 
