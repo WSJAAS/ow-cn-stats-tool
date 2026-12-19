@@ -32,11 +32,11 @@ try {
     $fileName='OWStats-win-x64.zip'
     $archive=Join-Path $root "dist\$fileName"
     $temp=[IO.Path]::Combine($root,'dist',[IO.Path]::GetRandomFileName())
-    $allowed='OWStats.exe','portable.flag','使用说明.txt','THIRD_PARTY_NOTICES.txt'
+    $allowed='OWStats.exe','portable.flag','使用说明.txt','LICENSE','THIRD_PARTY_NOTICES.txt'
     try {
         $zip=[IO.Compression.ZipFile]::Open($temp,[IO.Compression.ZipArchiveMode]::Create)
         try{
-            foreach($mapping in @(@('dist\OWStats.exe','OWStats.exe'),@('docs\QUICKSTART.txt','使用说明.txt'),@('THIRD_PARTY_NOTICES.txt','THIRD_PARTY_NOTICES.txt'))){
+            foreach($mapping in @(@('dist\OWStats.exe','OWStats.exe'),@('docs\QUICKSTART.txt','使用说明.txt'),@('LICENSE','LICENSE'),@('THIRD_PARTY_NOTICES.txt','THIRD_PARTY_NOTICES.txt'))){
                 [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root $mapping[0]),$mapping[1])
             }
             [void]$zip.CreateEntry('portable.flag')

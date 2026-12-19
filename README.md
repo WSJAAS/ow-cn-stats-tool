@@ -4,7 +4,7 @@ Windows 10/11 x64 桌面小工具，使用 Go、WebView2、SQLite。首版面向
 
 ## 从这里开始
 
-1. 双击 [OWStats.exe](dist/OWStats.exe)。运行时只需一个可执行文件和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。构建产物没有代码签名。若 Windows 提示“打开文件 - 安全警告”，先核对程序路径和来源。
+1. 双击构建产出的 `dist/OWStats.exe`（或从 Releases 下载解压后的 `OWStats.exe`）。运行时只需一个可执行文件和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。构建产物没有代码签名。若 Windows 提示“打开文件 - 安全警告”，先核对程序路径和来源。
 2. 点“扫码登录”，在主窗中央的 [网易大神官网](https://ds.163.com/) 面板用大神 App 首页右上角的扫一扫扫描“登录二维码”，在手机确认后点选绑定的战网角色。若官网只显示首页，先点网页的“登录”。登录框之外的小二维码是下载入口。面板右上角可切换手动凭据或关闭。
 3. 验证通过后，程序会尝试读取自己的资料。没显示本人时，请在顶部输入完整的 `昵称#编号`。若竞技没有记录，可切换“休闲”。
 4. 点一行对局查看双方明细。点蓝色昵称查看其他玩家，再点“返回”回到之前的记分板。显示内容取决于网易实际返回和查询权限。
@@ -17,8 +17,8 @@ Windows 10/11 x64 桌面小工具，使用 Go、WebView2、SQLite。首版面向
 - **查询范围**　“我的战绩”直接读绑定角色的资料卡。同局玩家可从记分板点入。打开本人的对局后，程序会保存这场比赛的编号和参与者索引，重启后据此重新核验访问权限，不把参与者的查询令牌写入数据库。清空本地玩家记录也会删除这些关联。网易的昵称搜索有时成功却不返回数据，无法保证查到未同局的陌生人。[社区接口说明](https://kcn-judu.github.io/watch-overwatch/data-model/)
 - 玩家名旁依次是收藏、编辑备注、复制摘要和刷新。缓存默认 60 秒，刷新可重新请求。清空最近查询保留收藏和本地索引。“清空本地玩家记录”会删除全部收藏、备注、历史和同局索引。
 - 本页对局可以同时按胜负和英雄筛选。记分板的数值列标题依次切换降序、升序和原顺序。点人后返回会恢复原来的筛选和排序。队伍有人缺少某一项数据时，该项合计显示为“—”，不计算双方占比。
-- 主窗没有系统外框，拖动顶栏的图标、标题或空白区域可移动窗口，双击可最大化或还原。拖动四边或四角可调大小。右上角的最小化按钮保留任务栏入口，× 默认收到托盘。
-- 工具栏可切换小窗、主窗置顶、主题及设置。小窗默认置顶，左侧抓手可拖动，右下角调大小，底部调不透明度。按 Esc 收起小窗。使用普通顶层窗口，不访问游戏进程，不保证显示在独占全屏之上。
+- 主窗没有系统外框，Windows 11 下启用原生 DWM 圆角与主题描边（最大化自动切回直角贴合工作区）。拖动顶栏的图标、标题或空白区域可移动窗口，双击可最大化或还原。拖动四边或四角可调大小。右上角的最小化按钮保留任务栏入口，× 默认收到托盘。
+- 工具栏可切换小窗、主窗置顶、主题及设置；设置页提供“界面缩放”（自动适配 / 紧凑 / 标准 / 舒适）以适配 1080p、2K/4K 与混合 DPI 多屏环境。小窗默认置顶，左侧抓手可拖动，右下角调大小，底部调不透明度。按 Esc 收起小窗。使用普通顶层窗口，不访问游戏进程，不保证显示在独占全屏之上。
 - 标题用[资源圆体 CN Bold](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990)，正文和战绩数据用 [Noto Sans SC](https://fonts.google.com/specimen/Noto+Sans+SC)。程序内置离线字集，覆盖界面和常用汉字，其余字符由系统回退。无需安装字体。[字体许可](web/fonts/OFL.txt)
 - 全局热键默认关闭。设置页可填 `Ctrl+Shift+O` 显隐主窗、`Ctrl+Shift+M` 切换小窗，留空关闭。点击 × 默认收至托盘，右键托盘图标可退出。可在设置页改为直接退出。
 - 若启动时组合键被占用，设置页会标出冲突的热键。原配置保留，另一项仍可用。解除占用后在设置页再次保存即可重试注册。
@@ -53,10 +53,10 @@ Windows 10/11 x64 桌面小工具，使用 Go、WebView2、SQLite。首版面向
 在项目根目录用 PowerShell 7 运行。需要 Go 1.27.1 或兼容版本。普通构建使用已生成的 Windows 资源，重做图标需要 GNU windres。Node 只用于前端测试。
 
 ```powershell
-& 'C:\Program Files\PowerShell\7.7.0\pwsh.exe' -NoProfile -File .\scripts\build.ps1
+pwsh -NoProfile -File .\scripts\build.ps1
 ```
 
-构建脚本默认执行 Go 测试及静态检查，检测到 Node 时也会验证登录脚本。重建 [GPT 绘制的图标](assets/LOGO.md) 时加 `-RefreshIcon`。图标、前端及本地数据库驱动均打进程序。用 [package.ps1](scripts/package.ps1) 可生成并校验仅含程序、说明、许可和空标志文件的[便携包](dist/OWStats-win-x64.zip)。
+构建脚本默认执行 Go 测试及静态检查，检测到 Node 时也会验证全部前端脚本与单测。重建 [GPT 绘制的图标](assets/LOGO.md) 时加 `-RefreshIcon`。图标、前端及本地数据库驱动均打进程序。用 [package.ps1](scripts/package.ps1) 可生成并校验仅含程序、说明、开源协议、第三方许可和空标志文件的便携包（`dist/OWStats-win-x64.zip`）。
 
 原生交互测试使用临时目录和虚构数据，测试时会短暂打开窗口。仅在单独启用官网测试时才会打开未登录的网易网页，该测试不需要扫码。
 
@@ -71,3 +71,9 @@ go test -count=1 -timeout 100s -v ./...
 验证窗口拖动与缩放可在空闲桌面另开一次测试。设置 `OW_TEST_NATIVE=1` 和 `OW_TEST_GESTURES=1` 后运行 `go test -count=1 -v ./internal/desktop -run TestPhysical`。这个用例会短暂移动鼠标，测试结束后恢复指针位置。普通构建不会触发它。
 
 联测可用 `OWStats.exe --check-login` 启动。该模式直接打开主窗内的扫码面板，在数据目录写入仅含时间、步骤名称及索引错误码的 `check-progress.txt`，供本机核实扫码、资料、列表、明细等状态。普通启动不写该记录。详见[验收计划](docs/ACCEPTANCE.md)和[验证记录](docs/VERIFICATION.md)。
+
+## 开源协议与免责声明
+
+- 本项目源码采用 **GNU General Public License v3.0 only (`GPL-3.0-only`)** 许可，完整协议见 [LICENSE](LICENSE)。
+- 内嵌离线字体子集（`web/fonts/*.woff2`）继续遵循 SIL Open Font License 1.1，见 [web/fonts/OFL.txt](web/fonts/OFL.txt)；第三方代码依赖许可汇总于 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
+- 本工具为玩家社区独立开发的非官方桌面客户端，与暴雪娱乐（Blizzard Entertainment）及网易大神无任何官方关联。程序仅使用用户本人授权访问公开战绩接口，不读取或修改任何游戏进程与内存，按“现状（AS IS）”提供，不作任何明示或默示担保。
