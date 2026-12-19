@@ -186,6 +186,9 @@ function closeDialog(el) {
   if (el.open) el.close()
   el.classList.remove('logPanel')
   el.replaceChildren()
+  if (el.id === 'panel' && state.prefs) {
+    document.documentElement.dataset.scale = state.prefs.scale || 'auto'
+  }
 }
 
 function closeScan() {
@@ -233,6 +236,8 @@ function applyPrefs() {
     document.documentElement.dataset.theme = resolved
     command(resolved).catch(dialogError)
   }
+  const scale = state.prefs.scale || 'auto'
+  document.documentElement.dataset.scale = scale
   syncDrawer()
   const themeBtn = $('theme')
   themeBtn.innerHTML = icon({ system: 'system', dark: 'moon', light: 'sun' }[state.prefs.theme])
@@ -242,6 +247,9 @@ function applyPrefs() {
   $('alphaValue').value = state.prefs.opacity + '%'
   if ($('selTheme') && document.activeElement !== $('selTheme')) {
     $('selTheme').value = state.prefs.theme
+  }
+  if ($('selScale') && document.activeElement !== $('selScale')) {
+    $('selScale').value = scale
   }
 }
 
@@ -762,6 +770,7 @@ async function submitForm(e) {
     } else if (form.id === 'settingsForm') {
       await savePrefs({
         theme: $('selTheme').value,
+        scale: $('selScale')?.value || state.prefs.scale || 'auto',
         mainKey: $('keyMain').value.trim(),
         miniKey: $('keyMini').value.trim(),
         exitOnClose: $('exitOnClose').checked,
@@ -1104,6 +1113,9 @@ document.addEventListener('change', e => {
   if (e.target.id === 'heroFilter') {
     state.filter.hero = e.target.value
     renderMatches()
+  }
+  if (e.target.id === 'selScale') {
+    document.documentElement.dataset.scale = e.target.value || 'auto'
   }
 })
 document.addEventListener('click', e => {

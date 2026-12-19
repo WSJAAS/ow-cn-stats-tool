@@ -31,7 +31,7 @@ type App struct {
 	login                                     *loginWindow
 	mini, pin, tray, quitting, ready, opening bool
 	placing                                   bool
-	maximized                                 bool
+	maximized, dark                           bool
 	place                                     placements
 	prefs                                     config.Settings
 	activeKeys                                [2]string
@@ -372,6 +372,12 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 		if v != nil {
 			v.Resize()
 		}
+		if isMain {
+			a.applyFrame()
+			if a.login != nil && a.login.hwnd != 0 {
+				a.layoutLogin()
+			}
+		}
 		return 0
 	case wmDisplayChange:
 		if isMain && first(procIsIconic.Call(h)) == 0 && first(procIsZoomed.Call(h)) == 0 {
@@ -389,6 +395,7 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 	case wmSize:
 		if isMain && w != 1 && a.maximized != (w == 2) {
 			a.maximized = w == 2
+			a.applyFrame()
 			a.notify("view", "")
 		}
 		if v != nil {

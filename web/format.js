@@ -4,6 +4,7 @@
 export const ROLE_KEYS = ['tank', 'dps', 'healer']
 export const ROLE_LABELS = { tank: '重装', dps: '输出', healer: '支援' }
 export const THEME_LABELS = { system: '跟随系统', light: '浅色', dark: '深色' }
+export const SCALE_LABELS = { auto: '自动适配', compact: '紧凑（小屏）', standard: '标准（100%）', large: '舒适（高分屏）' }
 export const MODES = { sport: '竞技', leisure: '休闲' }
 
 export const SCAN_MESSAGES = {

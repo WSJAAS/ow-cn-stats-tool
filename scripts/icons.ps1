@@ -1,4 +1,4 @@
-#Requires -Version 7
+﻿#Requires -Version 7
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Add-Type -AssemblyName System.Drawing
@@ -17,7 +17,7 @@ try {
             $g.DrawImage($source,0,0,$size,$size)
             $image.Save($stream,[Drawing.Imaging.ImageFormat]::Png)
             $variants.Add($stream.ToArray())
-            if($size -eq 96){[IO.File]::WriteAllBytes((Join-Path $root 'web\logo.png'),$stream.ToArray())}
+            if($size -eq 256){[IO.File]::WriteAllBytes((Join-Path $root 'web\logo.png'),$stream.ToArray())}
         } finally { $stream.Dispose();$g.Dispose();$image.Dispose() }
     }
 } finally { $source.Dispose() }

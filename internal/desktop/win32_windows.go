@@ -50,7 +50,13 @@ const (
 	styleMain       = 0x820F0000
 	styleMini       = 0x82000000
 	exMini          = 0x00080088
-	wmClose         = 0x10
+	dwmUseDarkMode      = 20
+	dwmCornerPreference = 33
+	dwmBorderColor      = 34
+	dwmCornerDoNotRound = 1
+	dwmCornerRound      = 2
+	dwmColorNone        = 0xfffffffe
+	wmClose             = 0x10
 	wmSize          = 5
 	wmMove          = 3
 	wmFocus         = 7
@@ -182,25 +188,53 @@ func (a *App) registerClass() bool {
 // Windows paints exposed pixels before WebView2 catches up during a resize.
 // Use the same --bg as the page (Win32 COLORREF is 0xBBGGRR).
 func (a *App) background(dark bool) {
+	a.dark = dark
 	color := uintptr(0xfbf6f3)
 	if dark {
 		color = 0x241710
 	}
 	brush := first(gdi.NewProc("CreateSolidBrush").Call(color))
-	if brush == 0 {
+	if brush != 0 {
+		old := first(user.NewProc("SetClassLongPtrW").Call(a.hwnd, ^uintptr(9), brush)) // GCLP_HBRBACKGROUND
+		if old != 0 {
+			gdi.NewProc("DeleteObject").Call(old)
+		}
+	}
+	a.applyFrame()
+}
+
+// Apply native Windows 11 GPU rounded corners and theme-matched border color.
+// On Windows 10 these attributes are safely ignored without jagged regions.
+func (a *App) applyFrame() {
+	if a.hwnd == 0 {
 		return
 	}
-	old := first(user.NewProc("SetClassLongPtrW").Call(a.hwnd, ^uintptr(9), brush)) // GCLP_HBRBACKGROUND
-	if old != 0 {
-		gdi.NewProc("DeleteObject").Call(old)
+	setAttr := dwm.NewProc("DwmSetWindowAttribute")
+	darkVal := uint32(0)
+	if a.dark {
+		darkVal = 1
 	}
+	setAttr.Call(a.hwnd, dwmUseDarkMode, ptr(&darkVal), 4)
+	corner := uint32(dwmCornerRound)
+	border := uint32(0xefe4dc) // --edge light (#dce4ef)
+	if a.dark {
+		border = 0x523b2b // --edge dark (#2b3b52)
+	}
+	if !a.mini && a.maximized {
+		corner = dwmCornerDoNotRound
+		border = dwmColorNone
+	}
+	setAttr.Call(a.hwnd, dwmCornerPreference, ptr(&corner), 4)
+	setAttr.Call(a.hwnd, dwmBorderColor, ptr(&border), 4)
 }
 
 func (a *App) create(title string, r Rect) uintptr {
 	h := first(user.NewProc("CreateWindowExW").Call(0, ptr(wide(a.class)), ptr(wide(title)), styleMain,
 		uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0, 0, a.instance, 0))
-	border := uint32(0xfffffffe) // DWMWA_COLOR_NONE on Windows 11
-	dwm.NewProc("DwmSetWindowAttribute").Call(h, 34, ptr(&border), 4)
+	if h != 0 {
+		a.hwnd = h
+		a.applyFrame()
+	}
 	return h
 }
 func alert(message string) {
@@ -219,6 +253,7 @@ func (a *App) applyStyle() {
 	procSetLong.Call(h, ^uintptr(15), style) // GWL_STYLE = -16
 	procSetLong.Call(h, ^uintptr(19), ex)    // GWL_EXSTYLE = -20
 	a.applyTop()
+	a.applyFrame()
 }
 func (a *App) applyTop() {
 	z := notTopmost

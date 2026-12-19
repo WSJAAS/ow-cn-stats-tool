@@ -38,6 +38,7 @@ const shapes = {
   external: 'M13 4h7v7M20 4 10 14 M9 5H4v15h15v-5',
   alert: 'M12 3 21 19H3Z M12 9v4 M12 16.5h.01',
   sort: 'M8 9l4-4 4 4 M16 15l-4 4-4-4',
+  resizeGrip: 'M19 9 9 19 M19 15 15 19',
 }
 
 export const icon = (key, size = 18) =>
@@ -50,3 +51,37 @@ export const icon = (key, size = 18) =>
   '" stroke-linecap="round" stroke-linejoin="round"><path d="' +
   (shapes[key] || '') +
   '"/></svg>'
+
+// Vector rank emblems scaled cleanly across 100%-300% DPI without bitmap artifacts.
+const tierMark = {
+  unranked: '<path d="M12 20h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>',
+  bronze: '<path d="M11 16.5 18 22.5 25 16.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  silver: '<path d="M11 14.5 18 20.5 25 14.5 M12.5 21 18 25.5 23.5 21" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  gold: '<path d="M18 11.5 23.5 19.5 18 27.5 12.5 19.5Z" fill="#fff" opacity=".92"/><path d="M8.5 15.5 12 19.5 8.5 23.5 M27.5 15.5 24 19.5 27.5 23.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity=".82"/>',
+  platinum: '<path d="M18 10.5 24.5 19.5 18 28.5 11.5 19.5Z" fill="none" stroke="#fff" stroke-width="2.1"/><path d="M18 14.5 21.5 19.5 18 24.5 14.5 19.5Z" fill="#fff" opacity=".9"/>',
+  emerald: '<path d="M18 9.5 25 15.5 22.5 26 18 29.5 13.5 26 11 15.5Z" fill="#fff" opacity=".24" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/><path d="M18 13.5 21.5 19.5 18 25.5 14.5 19.5Z" fill="#fff"/>',
+  diamond: '<path d="M18 9 25.5 18.5 18 29.5 10.5 18.5Z" fill="#fff" opacity=".25" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/><path d="M18 9v20.5 M10.5 18.5h15" stroke="#fff" stroke-width="1.4" opacity=".82"/>',
+  master: '<path d="M18 8.5 20.4 15.6 27.5 18 20.4 20.4 18 27.5 15.6 20.4 8.5 18 15.6 15.6Z" fill="#fff" opacity=".95"/><path d="M11 11.5 18 7 25 11.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".78"/>',
+  grandmaster: '<path d="M18 7.5 20.8 15 28 18 20.8 21 18 28.5 15.2 21 8 18 15.2 15Z" fill="#fff"/><path d="M9.5 12 18 6.5 26.5 12 M10.5 25.5 18 31 25.5 25.5" stroke="#fff" stroke-width="1.7" stroke-linecap="round" opacity=".82"/>',
+  champion: '<path d="M18 7 21 14.8 28.5 17.8 21 20.8 18 28.5 15 20.8 7.5 17.8 15 14.8Z" fill="#fff"/><circle cx="18" cy="17.8" r="2.2" fill="currentColor"/><path d="M8.5 11.5 18 5.5 27.5 11.5 M9.5 26 18 32 26.5 26" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
+}
+
+export function rankEmblem(tier = 'unranked') {
+  const key = tierMark[tier] ? tier : 'unranked'
+  if (key === 'unranked') {
+    return (
+      '<svg class="emblemSvg" aria-hidden="true" viewBox="0 0 36 40" fill="none">' +
+      '<path d="M18 2.5 32.5 9.5 30 28.5 18 37.5 6 28.5 3.5 9.5Z" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.2 2.4" stroke-linejoin="round"/>' +
+      tierMark.unranked +
+      '</svg>'
+    )
+  }
+  return (
+    '<svg class="emblemSvg" aria-hidden="true" viewBox="0 0 36 40" fill="none">' +
+    '<path d="M18 2 33 9.2 30.4 28.6 18 38 5.6 28.6 3 9.2Z" fill="currentColor"/>' +
+    '<path d="M18 2 33 9.2 30.4 28.6 18 38Z" fill="#0d1d39" opacity=".18"/>' +
+    '<path d="M18 4.4 30.6 10.5 28.4 27.2 18 35.2 7.6 27.2 5.4 10.5Z" stroke="#fff" stroke-opacity=".35" stroke-width="1.15" stroke-linejoin="round"/>' +
+    tierMark[key] +
+    '</svg>'
+  )
+}

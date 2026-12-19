@@ -132,6 +132,9 @@ func (s *Server) logout() error {
 }
 
 func (s *Server) setPrefs(ctx context.Context, p config.Settings) error {
+	if p.Scale == "" {
+		p.Scale = "auto"
+	}
 	if e := p.Check(); e != nil {
 		return e
 	}

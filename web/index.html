@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="system">
+<html lang="zh-CN" data-theme="system" data-scale="auto">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -50,7 +50,7 @@
   </div>
   <section class="compact miniArea">
     <div id="miniBody"></div>
-    <footer><span id="miniHint">置顶小窗</span><label>透明度 <input type="range" id="alpha" aria-label="小窗不透明度" min="70" max="100" step="1" value="100"></label><output id="alphaValue">100%</output><button type="button" id="resize" tabindex="-1" aria-label="调整大小" title="调整大小"></button></footer>
+    <footer><span id="miniHint">置顶小窗</span><label>透明度 <input type="range" id="alpha" aria-label="小窗不透明度" min="70" max="100" step="1" value="100"></label><output id="alphaValue">100%</output><button type="button" id="resize" tabindex="-1" data-i="resizeGrip" aria-label="调整大小" title="调整大小"></button></footer>
   </section>
   <dialog id="panel" aria-labelledby="panelTitle"></dialog>
   <dialog id="score" aria-labelledby="scoreTitle"></dialog>

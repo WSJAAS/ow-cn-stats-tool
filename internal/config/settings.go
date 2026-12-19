@@ -57,6 +57,7 @@ func probeDirectory(root string) error {
 
 type Settings struct {
 	Theme       string `json:"theme"`
+	Scale       string `json:"scale,omitempty"`
 	MainKey     string `json:"mainKey"`
 	MiniKey     string `json:"miniKey"`
 	Opacity     int    `json:"opacity"`
@@ -64,16 +65,25 @@ type Settings struct {
 	Collapsed   bool   `json:"collapsed"`
 }
 
-func Default() Settings { return Settings{Theme: "system", Opacity: 100} }
+func Default() Settings { return Settings{Theme: "system", Scale: "auto", Opacity: 100} }
 func Load(file string) Settings {
 	p := Default()
 	b, e := os.ReadFile(file)
-	if e != nil || json.Unmarshal(b, &p) != nil || p.Check() != nil {
+	if e != nil || json.Unmarshal(b, &p) != nil {
+		return Default()
+	}
+	if p.Scale == "" {
+		p.Scale = "auto"
+	}
+	if p.Check() != nil {
 		return Default()
 	}
 	return p
 }
 func Save(file string, p Settings) error {
+	if p.Scale == "" {
+		p.Scale = "auto"
+	}
 	if e := p.Check(); e != nil {
 		return e
 	}
@@ -83,6 +93,11 @@ func Save(file string, p Settings) error {
 func (p Settings) Check() error {
 	if p.Theme != "system" && p.Theme != "dark" && p.Theme != "light" || p.Opacity > 100 || p.Opacity < 70 {
 		return errors.New("主题或透明度超出范围")
+	}
+	switch p.Scale {
+	case "", "auto", "compact", "standard", "large":
+	default:
+		return errors.New("界面缩放超出范围")
 	}
 	a, e := ParseKey(p.MainKey)
 	if e != nil {

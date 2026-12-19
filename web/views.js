@@ -1,5 +1,5 @@
 // Pure view templates. Zero module state, zero inline style attributes (strict style-src 'self').
-import { icon } from './icons.js'
+import { icon, rankEmblem } from './icons.js'
 import {
   DETAIL_METRICS,
   LOG_GROUPS,
@@ -8,6 +8,7 @@ import {
   MODES,
   ROLE_KEYS,
   ROLE_LABELS,
+  SCALE_LABELS,
   THEME_LABELS,
   analyzeDetail,
   avatarUrl,
@@ -326,7 +327,7 @@ export function renderRoleCards(profile, compact = false) {
         '<div class="rankRow"><span class="emblem" data-tier="' +
         tier +
         '">' +
-        icon('trophy', 17) +
+        rankEmblem(tier) +
         '</span><div><strong>' +
         esc(r.current || '未定级') +
         '</strong><small>最高 ' +
@@ -842,6 +843,7 @@ export function renderSettingsBody(account, prefs, hotkeyIssue = '') {
       : '<button type="button" class="secondary" data-act="loginPanel">登录</button>') +
     '</div>' +
     '<form id="settingsForm">' +
+    '<div class="pair">' +
     '<label>外观<select id="selTheme">' +
     Object.entries(THEME_LABELS)
       .map(
@@ -850,6 +852,16 @@ export function renderSettingsBody(account, prefs, hotkeyIssue = '') {
       )
       .join('') +
     '</select></label>' +
+    '<label>界面缩放<select id="selScale">' +
+    Object.entries(SCALE_LABELS)
+      .map(
+        ([k, label]) =>
+          '<option value="' + k + '"' + ((prefs.scale || 'auto') === k ? ' selected' : '') + '>' + label + '</option>'
+      )
+      .join('') +
+    '</select></label>' +
+    '</div>' +
+    '<p class="small">界面缩放可按 1080p、2K/4K 或混合 DPI 屏幕调节密度，自动适配会随窗口尺寸平滑调整。</p>' +
     '<div class="pair">' +
     keyField('keyMain', '主窗显隐', prefs.mainKey, 'Ctrl+Shift+O') +
     keyField('keyMini', '小窗切换', prefs.miniKey, 'Ctrl+Shift+M') +

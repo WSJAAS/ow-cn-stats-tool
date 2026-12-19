@@ -10,15 +10,27 @@ import (
 func TestSettingsAndHotkeys(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
 	p := config.Load(file)
-	if p.MainKey != "" || p.MiniKey != "" || p.ExitOnClose || p.Theme != "system" || p.Opacity != 100 {
+	if p.MainKey != "" || p.MiniKey != "" || p.ExitOnClose || p.Theme != "system" || p.Scale != "auto" || p.Opacity != 100 {
 		t.Fatalf("首次启动 %+v", p)
 	}
 	p.MainKey = "Ctrl+Shift+O"
 	p.MiniKey = "Alt+F12"
 	p.Theme = "dark"
+	p.Scale = "large"
 	p.Opacity = 70
 	if e := config.Save(file, p); e != nil || p != config.Load(file) {
 		t.Fatal(e)
+	}
+	badScale := p
+	badScale.Scale = "huge"
+	if config.Save(file, badScale) == nil {
+		t.Fatal("接受了无效界面缩放")
+	}
+	if e := os.WriteFile(file, []byte(`{"theme":"light","opacity":90}`), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if legacy := config.Load(file); legacy.Scale != "auto" || legacy.Theme != "light" || legacy.Opacity != 90 {
+		t.Fatalf("旧版配置兼容性异常 %+v", legacy)
 	}
 	for _, bad := range []string{"O", "Alt+F4", "Shift+O", "Ctrl+Ctrl+O", "Ctrl+Shift+o", "Ctrl+A+B", "Win+Q"} {
 		p.MiniKey = bad

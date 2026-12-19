@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   LOG_NAMES,
+  SCALE_LABELS,
   analyzeDetail,
   avatarUrl,
   copySummaryText,
@@ -19,6 +20,7 @@ import {
   sortParticipants,
   summarizeMatches,
 } from '../web/format.js'
+import { icon, rankEmblem } from '../web/icons.js'
 import {
   renderLibraryView,
   renderLogsContent,
@@ -215,4 +217,16 @@ test('视图层零内联样式、转义恶意文本且增强数据完整呈现',
   assert.match(htmlOutputs[9], /aria-sort="descending"/)
   assert.match(copySummaryText(profile), /重装 钻石 2/)
   assert.equal(esc(`"'&<>`), '&quot;&#39;&amp;&lt;&gt;')
+})
+
+test('矢量段位盾徽、缩放手柄与多屏界面缩放选项无内联样式', () => {
+  assert.deepEqual(Object.keys(SCALE_LABELS), ['auto', 'compact', 'standard', 'large'])
+  for (const tier of ['unranked', 'bronze', 'silver', 'gold', 'platinum', 'emerald', 'diamond', 'master', 'grandmaster', 'champion']) {
+    const svg = rankEmblem(tier)
+    assert.match(svg, /^<svg class="emblemSvg"/)
+    assert.equal(/\sstyle="/i.test(svg), false)
+  }
+  const grip = icon('resizeGrip')
+  assert.match(grip, /^<svg/)
+  assert.match(renderSettingsBody({ signedIn: true, name: '北港#1234' }, { theme: 'dark', scale: 'large', mainKey: '', miniKey: '', exitOnClose: false }), /id="selScale"/)
 })
