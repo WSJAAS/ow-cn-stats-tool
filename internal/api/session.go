@@ -18,20 +18,21 @@ import (
 type Command func(ctx context.Context, action string, p config.Settings) error
 
 type Server struct {
-	dir        string
-	db         *store.DB
-	catalog    *dashen.Catalog
-	tr         http.RoundTripper
-	command    Command
-	mu         sync.Mutex
-	settingsMu sync.Mutex
-	prefs      config.Settings
-	client     *dashen.Client
-	name       string
-	owner      string
-	notice     string
-	attempt    uint64
-	revision   uint64
+	dir             string
+	db              *store.DB
+	catalog         *dashen.Catalog
+	tr              http.RoundTripper
+	command         Command
+	mu              sync.Mutex
+	settingsMu      sync.Mutex
+	prefs           config.Settings
+	client          *dashen.Client
+	name            string
+	owner           string
+	notice          string
+	attempt         uint64
+	revision        uint64
+	indexGeneration uint64
 	// Observe is optional and only receives fixed event names, never upstream data.
 	Observe    func(event string)
 	IndexIssue string

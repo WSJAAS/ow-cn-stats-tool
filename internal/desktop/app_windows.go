@@ -2,21 +2,13 @@ package desktop
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"io"
-	"io/fs"
-	"log"
-	"net"
 	"net/http"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
 
-	"github.com/jchv/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
 	"ow-cn-stats-tool/internal/api"
 	"ow-cn-stats-tool/internal/config"
@@ -24,10 +16,48 @@ import (
 	"ow-cn-stats-tool/internal/store"
 )
 
+type windowContent interface {
+	start(*App) error
+	notify(string, string)
+	close()
+	Resize()
+	NotifyParentWindowPositionChanged()
+	Focus()
+	Show()
+	Hide()
+}
+
+func (a *App) display() {
+	a.trayIcon(false)
+	if !a.tray {
+		a.startupNotice = "托盘不可用，关闭按钮将直接退出"
+	}
+	a.register(a.prefs)
+	if issue := a.hotkeyIssue(); issue != "" {
+		a.startupNotice = issue
+	}
+	a.show(false)
+	a.backend.Event("window")
+}
+
+func (a *App) markReady() {
+	a.ready = true
+	a.notify("view", "")
+	if a.startupNotice != "" {
+		a.notify("warn", a.startupNotice)
+		a.startupNotice = ""
+	}
+	a.backend.Event("ready")
+	if f := a.onReady; f != nil {
+		a.onReady = nil
+		a.post(f)
+	}
+}
+
 type App struct {
-	class, dir, origin                        string
+	class, dir                                string
 	hwnd, instance, icon, taskbar             uintptr
-	main                                      *browserView
+	main                                      windowContent
 	login                                     *loginWindow
 	mini, pin, tray, quitting, ready, opening bool
 	placing                                   bool
@@ -45,7 +75,7 @@ type App struct {
 
 var running *App // STA-owned. Only one message loop exists in a process.
 
-func Launch(assets fs.FS, verify bool) {
+func Launch(verify bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	m, e := windows.CreateMutex(nil, false, wide("Local\\OWCNStats.1"))
@@ -79,23 +109,20 @@ func Launch(assets fs.FS, verify bool) {
 		observe("starting")
 		a.onReady = func() { a.notify("open-login", "") }
 	}
-	if e := a.run(assets, nil, observe); e != nil {
+	if e := a.run(&nativeUI{}, nil, observe); e != nil {
 		alert(e.Error())
 	}
 }
 
-func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) error {
+func (a *App) run(content windowContent, tr http.RoundTripper, observe func(string)) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, 2); err == nil {
 		defer windows.CoUninitialize()
 	}
 	user.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
-	if v, e := webviewloader.GetInstalledVersion(); e != nil || v == "" {
-		return errors.New("需要 Microsoft Edge WebView2 Runtime，请安装后再打开飞天小鱿")
-	}
+	a.main = content
 	running = a
-	defer a.cleanup.Wait()
 	defer func() { running = nil }()
 	a.queue = make(chan func(), 64)
 	a.done = make(chan struct{})
@@ -117,6 +144,7 @@ func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) erro
 		return errors.New("无法创建玩家索引（" + issue + "）。\n" + e.Error())
 	}
 	defer db.Close()
+	defer a.cleanup.Wait()
 	directory := dashen.NewCatalog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -128,7 +156,9 @@ func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) erro
 		a.backend.Log.Record("index", "warning", 0, 0, 0)
 	}
 	if tr == nil {
+		a.cleanup.Add(1)
 		go func() {
+			defer a.cleanup.Done()
 			start := time.Now()
 			e := directory.Refresh(ctx, filepath.Join(a.dir, "dict_cache.json"), nil)
 			a.backend.Log.Record("dictionary", dashen.Outcome(e), 0, 0, time.Since(start))
@@ -136,17 +166,6 @@ func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) erro
 	}
 	a.backend.Observe = observe
 	a.prefs = a.backend.Settings()
-	listener, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		return errors.New("无法启动本机界面服务")
-	}
-	a.origin = "http://" + listener.Addr().String()
-	var key [32]byte
-	rand.Read(key[:])
-	secret := hex.EncodeToString(key[:])
-	server := &http.Server{Handler: a.backend.Handler(a.origin, secret, assets), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384, ErrorLog: log.New(io.Discard, "", 0)}
-	go server.Serve(listener)
-	defer server.Close()
 	a.loadPosition()
 	a.hwnd = a.create(productTitle, destination(a.place.Main, false, Rect{0, 0, 1, 1}))
 	if a.hwnd == 0 {
@@ -157,44 +176,22 @@ func (a *App) run(assets fs.FS, tr http.RoundTripper, observe func(string)) erro
 			a.quit()
 		}
 	}()
-	a.main = &browserView{}
-	var bootError error
-	a.main.create(a.hwnd, filepath.Join(a.dir, "webview_main"), func(ok bool) {
-		a.post(func() {
-			if a.quitting {
-				return
-			}
-			if !ok || !secureView(a.main, a.origin) {
-				a.backend.Log.Record("window", "failed", 0, 0, 0)
-				bootError = errors.New("WebView2 初始化失败，请检查系统运行时及数据目录")
-				a.quit()
-				return
-			}
-			a.main.Resize()
-			a.main.Init(`if (window===window.top && location.origin==="` + a.origin + `"){Object.defineProperty(window,"__appKey",{value:"` + secret + `"})}`)
-			a.main.Navigate(a.origin + "/")
-			a.trayIcon(false)
-			if !a.tray {
-				a.startupNotice = "托盘不可用，关闭按钮将直接退出"
-			}
-			a.register(a.prefs)
-			if issue := a.hotkeyIssue(); issue != "" {
-				a.startupNotice = issue
-			}
-			a.show(false)
-			a.backend.Event("window")
-		})
-	})
+	if err := content.start(a); err != nil {
+		return err
+	}
 	var msg winMessage
 	for {
 		r := first(procGetMessage.Call(ptr(&msg), 0, 0, 0))
 		if int32(r) <= 0 {
 			break
 		}
+		if ui, ok := a.main.(*nativeUI); ok && ui.key(&msg) {
+			continue
+		}
 		procTranslate.Call(ptr(&msg))
 		procDispatch.Call(ptr(&msg))
 	}
-	return bootError
+	return nil
 }
 
 func (a *App) post(fn func()) bool {
@@ -218,17 +215,7 @@ func (a *App) command(ctx context.Context, action string, p config.Settings) err
 		var err error
 		switch action {
 		case "ready":
-			a.ready = true
-			a.notify("view", "")
-			if a.startupNotice != "" {
-				a.notify("warn", a.startupNotice)
-				a.startupNotice = ""
-			}
-			a.backend.Event("ready")
-			if f := a.onReady; f != nil {
-				a.onReady = nil
-				a.post(f)
-			}
+			a.markReady()
 		case "settings":
 			err = a.changeSettings(p)
 		case "light", "dark":
@@ -289,8 +276,7 @@ func (a *App) notify(kind, message string) {
 	if !a.ready || a.quitting {
 		return
 	}
-	raw, _ := json.Marshal(map[string]any{"kind": kind, "message": message, "mini": a.mini, "pin": a.pin, "maximized": a.maximized, "hotkeyIssue": a.hotkeyIssue()})
-	a.main.Eval(`if(location.origin==="` + a.origin + `") window.dispatchEvent(new CustomEvent("desktop",{detail:` + string(raw) + `}))`)
+	a.main.notify(kind, message)
 }
 func (a *App) quit() {
 	if a.quitting {
@@ -307,7 +293,7 @@ func (a *App) quit() {
 	if a.tray {
 		a.trayIcon(true)
 	}
-	closeView(a.main)
+	a.main.close()
 	procDestroy.Call(a.hwnd)
 	user.NewProc("PostQuitMessage").Call(0)
 }
@@ -319,14 +305,23 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 	}
 	isMain := h == a.hwnd
 	// CreateWindowEx sends WM_NCCALCSIZE before it returns the main HWND.
-	if msg == wmNCCalcSize && (isMain || a.hwnd == 0) {
+	if msg == wmNCCalcSize && (isMain || a.hwnd == 0) && a.frameless() {
 		return 0
 	}
 	isLogin := a.login != nil && a.login.hwnd == h
 	if !isMain && !isLogin {
 		return first(procDef.Call(h, uintptr(msg), w, l))
 	}
-	v := a.main
+	if ui, ok := a.main.(*nativeUI); isMain && ok && ui.a != nil && !a.quitting {
+		if result, handled := ui.message(msg, w, l); handled {
+			return result
+		}
+	}
+	var v interface {
+		Resize()
+		NotifyParentWindowPositionChanged()
+		Focus()
+	} = a.main
 	if isLogin {
 		v = a.login.view
 	}
@@ -350,7 +345,7 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 			mw, mh := minimum(isMain && a.mini)
 			dpi := dpiOf(h)
 			m.MinTrack = point{scale(mw, dpi), scale(mh, dpi)}
-			if isMain && !a.mini {
+			if isMain && !a.mini && a.frameless() {
 				info := screenInfo(first(user.NewProc("MonitorFromWindow").Call(h, 2)))
 				m.MaxPosition = point{info.Work.Left - info.Screen.Left, info.Work.Top - info.Screen.Top}
 				m.MaxSize = point{info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top}

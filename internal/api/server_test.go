@@ -144,6 +144,13 @@ func TestOfflineRestoreExpireAndSignOut(t *testing.T) {
 }
 
 func TestSignOutDuringNetworkRequest(t *testing.T) {
+	for _, action := range []string{"logout", "clear"} {
+		t.Run(action, func(t *testing.T) {
+			checkIndexBoundary(t, action)
+		})
+	}
+}
+func checkIndexBoundary(t *testing.T, action string) {
 	reached := make(chan struct{})
 	resume := make(chan struct{})
 	s := server(t, t.TempDir(), responder(func(r *http.Request) (*http.Response, error) {
@@ -172,14 +179,14 @@ func TestSignOutDuringNetworkRequest(t *testing.T) {
 	case code := <-pending:
 		t.Fatalf("预期请求未发起，收到 %d", code)
 	}
-	w := request(h, "logout", origin, secret, "{}")
+	w := request(h, action, origin, secret, `{"confirm":true}`)
 	close(resume)
 	if w.Code != 200 || <-pending != 409 {
-		t.Fatal("过期的请求跨越了登出边界")
+		t.Fatal("过期的请求跨越了登出或清空记录的边界")
 	}
 	w = request(h, "suggest", origin, secret, `{"name":"晨光"}`)
 	if strings.TrimSpace(w.Body.String()) != "[]" {
-		t.Fatal("已退出的账号仍在写入玩家索引")
+		t.Fatal("旧请求仍在写入玩家索引")
 	}
 }
 

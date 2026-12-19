@@ -34,18 +34,20 @@ var (
 )
 
 type cacheItem struct {
-	data    any
-	expires time.Time
+	data     any
+	expires  time.Time
+	sequence uint64
 }
 type Client struct {
-	Journal *diagnostics.Journal
-	cred    auth.Credential
-	http    *http.Client
-	catalog *Catalog
-	mu      sync.Mutex
-	next    time.Time
-	tokens  map[string]string
-	cache   map[string]cacheItem
+	Journal  *diagnostics.Journal
+	cred     auth.Credential
+	http     *http.Client
+	catalog  *Catalog
+	mu       sync.Mutex
+	next     time.Time
+	tokens   map[string]string
+	cache    map[string]cacheItem
+	sequence uint64
 }
 
 func newHTTP(tr http.RoundTripper) *http.Client {
@@ -144,15 +146,15 @@ func (c *Client) request(ctx context.Context, path string, q url.Values, body ob
 	if body != nil {
 		key = path + ":" + body.str("name")
 	}
-	if !refresh {
-		c.mu.Lock()
-		v, ok := c.cache[key]
+	c.mu.Lock()
+	if v, ok := c.cache[key]; !refresh && ok && time.Now().Before(v.expires) {
 		c.mu.Unlock()
-		if ok && time.Now().Before(v.expires) {
-			outcome = "cached"
-			return v.data, nil
-		}
+		outcome = "cached"
+		return v.data, nil
 	}
+	c.sequence++
+	seq := c.sequence
+	c.mu.Unlock()
 	var req *http.Request
 	if body != nil {
 		raw, _ := json.Marshal(body)
@@ -208,14 +210,19 @@ func (c *Client) request(ctx context.Context, path string, q url.Values, body ob
 		return nil, ErrEmpty
 	}
 	c.mu.Lock()
-	if len(c.cache) >= 48 {
+	// A later refresh may already have finished while this request was in flight.
+	if newer, ok := c.cache[key]; ok && newer.sequence > seq {
+		c.mu.Unlock()
+		return newer.data, nil
+	}
+	if _, replacing := c.cache[key]; !replacing && len(c.cache) >= 48 {
 		for k, v := range c.cache {
 			if time.Now().After(v.expires) || len(c.cache) >= 48 {
 				delete(c.cache, k)
 			}
 		}
 	}
-	c.cache[key] = cacheItem{data, time.Now().Add(60 * time.Second)}
+	c.cache[key] = cacheItem{data: data, expires: time.Now().Add(60 * time.Second), sequence: seq}
 	c.mu.Unlock()
 	return data, nil
 }

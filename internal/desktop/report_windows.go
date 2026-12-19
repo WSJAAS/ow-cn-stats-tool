@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package desktop
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"ow-cn-stats-tool/internal/api"
+	"ow-cn-stats-tool/internal/dashen"
+)
+
+type reportRow struct {
+	dashen.Match
+	pending, failed bool
+	forceRefresh    bool
+	party           []string
+}
+
+// A player link opens a new page. Back restores the previous page without a
+// network request, including the original row order, filters and scoreboard.
+type reportPage struct {
+	profile             *dashen.Profile
+	mode                string
+	page                int
+	end                 bool
+	rows                []reportRow
+	recent              []dashen.Match
+	recentMode          string
+	result, hero        string
+	detail              *dashen.Detail
+	sortKey             string
+	ascending           bool
+	scroll, scoreScroll int
+}
+
+type reportState struct {
+	reportPage
+	stack                             []reportPage
+	listBusy, profileBusy, detailBusy bool
+	chainBusy, chainFailed            bool
+	reportError                       string
+	retry                             func()
+
+	playerReq, listReq, detailReq, rowReq reportRequest
+	rowIndex, detailIndex                 int
+}
+
+// Requests and their callbacks are started on the UI thread. Cancellation
+// also invalidates a finished request whose callback is still in the queue.
+type reportRequest struct {
+	cancel context.CancelFunc
+}
+
+func (r *reportRequest) stop() {
+	if r.cancel != nil {
+		r.cancel()
+		r.cancel = nil
+	}
+}
+
+func (r *reportRequest) start(parent context.Context) context.Context {
+	r.stop()
+	ctx, cancel := context.WithCancel(parent)
+	r.cancel = cancel
+	return ctx
+}
+
+func (u *nativeUI) fetchReport(r *reportRequest, route string, p api.Input, done func(any, error)) {
+	ctx := r.start(u.ctx)
+	u.fetch(ctx, route, p, func(data any, err error) {
+		if ctx.Err() != nil {
+			return
+		}
+		r.stop()
+		done(data, err)
+	})
+}
+
+func (u *nativeUI) resetReports() {
+	u.avatar.clear()
+	u.reportState.reset()
+}
+
+func (s *reportState) reset() {
+	s.playerReq.stop()
+	s.listReq.stop()
+	s.detailReq.stop()
+	s.rowReq.stop()
+	*s = reportState{reportPage: reportPage{mode: "sport", page: 1}}
+}
+
+func (s *reportState) setPlayer(profile *dashen.Profile, chain bool) {
+	if s.profile == nil || s.profile.Player.ID != profile.Player.ID {
+		if chain && s.profile != nil {
+			s.stack = append(s.stack, s.reportPage)
+			if len(s.stack) > 20 {
+				s.stack = slices.Delete(s.stack, 0, 1)
+			}
+		} else {
+			s.stack = nil
+		}
+		s.reportPage = reportPage{mode: "sport", page: 1}
+	}
+	s.profile = profile
+}
+
+func (u *nativeUI) loadPlayer(p api.Input, chain, refresh bool) {
+	if !u.signedIn {
+		u.openScan()
+		return
+	}
+	if chain && (u.chainBusy || u.detail == nil) {
+		return
+	}
+	u.profileBusy, u.chainBusy, u.chainFailed = true, chain, false
+	u.reportError, u.retry = "", nil
+	u.redraw()
+	querySeq := u.lookupSeq
+	p.Refresh = refresh
+	u.fetchReport(&u.playerReq, "profile", p, func(data any, err error) {
+		u.profileBusy, u.chainBusy = false, false
+		if err != nil {
+			if u.expired(err) {
+				return
+			}
+			u.chainFailed = chain
+			u.reportError = err.Error()
+			u.retry = func() { u.loadPlayer(p, chain, true) }
+			if u.a.mini {
+				u.toast(u.reportError)
+			}
+			u.redraw()
+			return
+		}
+		u.setPlayer(data.(*dashen.Profile), chain)
+		// An earlier request must not dismiss a newly opened scan or settings
+		// panel, or erase a new query that the user has already started typing.
+		if u.panel == "note" && u.profile.Player.ID != u.notePlayerID {
+			u.closePanels()
+		}
+		if u.panel == "" && querySeq == u.lookupSeq {
+			u.clearQuery()
+		}
+		u.drawer = false
+		u.loadMatches(u.mode, u.page, refresh)
+		u.refreshLibrary()
+	})
+}
+
+func (s *reportState) setMatches(mode string, page int, matches []dashen.Match) bool {
+	if page > 1 && len(matches) == 0 {
+		s.end = true
+		return false
+	}
+	if mode != s.mode || page != s.page {
+		s.result, s.hero = "", ""
+	}
+	s.mode, s.page, s.end = mode, page, false
+	s.rows = make([]reportRow, len(matches))
+	for i, m := range matches {
+		s.rows[i] = reportRow{Match: m, pending: m.ID != ""}
+	}
+	if page == 1 {
+		s.recent = matches[:min(len(matches), 5)]
+		s.recentMode = mode
+	}
+	return true
+}
+
+func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
+	if u.profile == nil || page < 1 {
+		return
+	}
+	u.rowReq.stop()
+	u.dismissScore()
+	u.reportError, u.retry = "", nil
+	u.listBusy = true
+	u.redraw()
+	p := api.Input{ID: u.profile.Player.ID, Mode: mode, Page: page, Refresh: refresh}
+	finish := func(data any, err error) {
+		u.listBusy = false
+		if err != nil {
+			if u.expired(err) {
+				return
+			}
+			u.reportError = err.Error()
+			u.retry = func() { u.loadMatches(mode, page, true) }
+		} else if u.setMatches(mode, page, data.([]dashen.Match)) {
+			for i := range u.rows {
+				u.rows[i].forceRefresh = refresh && u.rows[i].pending
+			}
+		} else {
+			u.toast("已经是最后一页")
+		}
+		u.redraw()
+		u.fillMatchRows()
+	}
+	// The mini view always summarizes the first five matches. Refresh them
+	// independently without losing the main window's selected page or filters.
+	if u.a.mini && refresh && page > 1 {
+		firstPage := p
+		firstPage.Page = 1
+		u.fetchReport(&u.listReq, "matches", firstPage, func(data any, err error) {
+			if err != nil {
+				finish(nil, err)
+				return
+			}
+			matches := data.([]dashen.Match)
+			u.recent = matches[:min(len(matches), 5)]
+			u.recentMode = mode
+			u.redraw()
+			u.fetchReport(&u.listReq, "matches", p, finish)
+		})
+		return
+	}
+	u.fetchReport(&u.listReq, "matches", p, finish)
+}
+
+func (s *reportState) finishRow(index int, stats dashen.RowStats, err error) {
+	row := &s.rows[index]
+	row.pending, row.failed = false, err != nil
+	if err == nil {
+		// Navigating away may pause the queue. Only a successful row or
+		// detail response satisfies the refresh for this particular match.
+		row.forceRefresh = false
+		row.FinalHit, row.party = stats.FinalHit, stats.PartyNames
+	} else if errors.Is(err, dashen.ErrBusy) || errors.Is(err, dashen.ErrNetwork) {
+		// Stop the whole pass on throttling or network loss. A user refresh
+		// creates a new set of pending rows.
+		for i := range s.rows {
+			if s.rows[i].pending {
+				s.rows[i].pending, s.rows[i].failed = false, true
+			}
+		}
+	}
+}
+
+// Read only the selected player's stats, sequentially. Opening a full detail
+// is the explicit action that adds a roster to the local index.
+func (u *nativeUI) fillMatchRows() {
+	if u.a.mini || u.profile == nil || u.listBusy || u.detailBusy || u.rowReq.cancel != nil {
+		return
+	}
+	index := slices.IndexFunc(u.rows, func(row reportRow) bool { return row.pending })
+	if index < 0 {
+		return
+	}
+	u.rowIndex = index
+	p := api.Input{ID: u.profile.Player.ID, Match: u.rows[index].ID, Refresh: u.rows[index].forceRefresh}
+	u.fetchReport(&u.rowReq, "match-row", p, func(data any, err error) {
+		if err != nil && u.expired(err) {
+			return
+		}
+		stats, _ := data.(dashen.RowStats)
+		u.finishRow(index, stats, err)
+		u.redraw()
+		if u.detailBusy && u.detailIndex == index {
+			u.readDetail(index)
+		} else {
+			u.fillMatchRows()
+		}
+	})
+}
+
+func (u *nativeUI) showDetail(index int) {
+	if u.a.mini || u.profile == nil || u.listBusy || index < 0 || index >= len(u.rows) || u.rows[index].ID == "" {
+		return
+	}
+	u.detailReq.stop()
+	u.detailBusy, u.detailIndex = true, index
+	u.redraw()
+	// Both routes use the same match cache. Let an in-flight read of this
+	// row complete before requesting the roster.
+	if u.rowReq.cancel == nil || u.rowIndex != index {
+		u.readDetail(index)
+	}
+}
+
+func reportPartyNames(p dashen.Participant, team []dashen.Participant) []string {
+	var names []string
+	for _, mate := range team {
+		if mate.Name != "" && slices.Contains(p.PartyWith, mate.ID) {
+			names = append(names, mate.Name)
+		}
+	}
+	return names
+}
+
+func (s *reportState) setDetail(index int, info dashen.Detail) {
+	s.detail = &info
+	s.sortKey, s.ascending, s.scoreScroll = "", false, 0
+	for _, team := range [][]dashen.Participant{info.Team, info.Enemy} {
+		for _, player := range team {
+			if player.ID != s.profile.Player.ID {
+				continue
+			}
+			stats := dashen.RowStats{FinalHit: player.FinalHit, PartyNames: reportPartyNames(player, team)}
+			s.finishRow(index, stats, nil)
+			return
+		}
+	}
+}
+
+func (u *nativeUI) readDetail(index int) {
+	p := api.Input{ID: u.profile.Player.ID, Match: u.rows[index].ID, Refresh: u.rows[index].forceRefresh}
+	u.fetchReport(&u.detailReq, "detail", p, func(data any, err error) {
+		u.detailBusy = false
+		if err != nil {
+			if u.expired(err) {
+				return
+			}
+			u.toast(err.Error())
+		} else {
+			u.setDetail(index, data.(dashen.Detail))
+		}
+		u.redraw()
+		u.fillMatchRows()
+	})
+}
+
+func (s *reportState) dismissScore() {
+	s.detailReq.stop()
+	s.detailBusy = false
+	s.detail = nil
+	s.sortKey, s.ascending, s.scoreScroll = "", false, 0
+	if s.chainBusy {
+		s.playerReq.stop()
+		s.chainBusy, s.profileBusy = false, false
+	}
+	if s.chainFailed {
+		s.chainFailed = false
+		s.reportError, s.retry = "", nil
+	}
+}
+
+func (u *nativeUI) closeDetail() {
+	u.dismissScore()
+	u.redraw()
+	u.fillMatchRows()
+}
+
+func (s *reportState) popPage(depth int) bool {
+	if len(s.stack) == 0 {
+		return false
+	}
+	if depth < 0 || depth >= len(s.stack) {
+		depth = len(s.stack) - 1
+	}
+	page, stack := s.stack[depth], s.stack[:depth]
+	clear(s.stack[depth:])
+	s.reset()
+	s.reportPage, s.stack = page, stack
+	return true
+}
+
+func (u *nativeUI) restore(depth int) {
+	if !u.popPage(depth) {
+		return
+	}
+	u.closePanels()
+	u.redraw()
+	u.fillMatchRows()
+}
+
+func (u *nativeUI) syncMini() {
+	if u.a.mini {
+		u.rowReq.stop()
+	}
+	u.closeDetail()
+}

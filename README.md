@@ -1,11 +1,18 @@
 # 飞天小鱿
 
-守望先锋国服桌面战绩工具，支持 Windows 10/11 x64，使用 Go、WebView2、SQLite。首版面向网易大神已绑定的国服战网角色。
+守望先锋国服桌面战绩工具，支持 Windows 10/11 x64。主窗和置顶小窗使用 Go、Win32 和 GDI，数据保存在本机 SQLite。面向网易大神已绑定的国服战网角色。
+
+| 版本 | 本机构建文件 | 登录方式 |
+| --- | --- | --- |
+| 标准版 | `dist/OWStats.exe` | 已保存的授权、手动凭据、网易官网扫码或短信。只有打开官网面板时才需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| 纯原生版 | `dist/OWStats-native.exe` | 已保存的授权或手动凭据。构建时移除 WebView2 加载器和官网脚本 |
+
+两个版本的查询和窗口操作相同，使用同一单实例锁。在同一个便携目录中切换版本前，请从托盘退出当前程序。两个便携包内的可执行文件都叫 `OWStats.exe`。
 
 ## 从这里开始
 
-1. 双击构建产出的 `dist/OWStats.exe`（或从 Releases 下载解压后的 `OWStats.exe`）。运行时只需一个可执行文件和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。构建产物没有代码签名。若 Windows 提示“打开文件 - 安全警告”，先核对程序路径和来源。
-2. 点“扫码登录”，在主窗中央的 [网易大神官网](https://ds.163.com/) 面板用大神 App 首页右上角的扫一扫扫描“登录二维码”，在手机确认后点选绑定的战网角色。若官网只显示首页，先点网页的“登录”。登录框之外的小二维码是下载入口。面板右上角可切换手动凭据或关闭。
+1. 双击所选版本的 EXE，或先将便携包完整解压。构建产物没有代码签名。若 Windows 提示“打开文件 - 安全警告”，先核对程序路径和来源。
+2. 纯原生版点“手动登录”，按下方说明填写已有凭据。标准版可点“扫码登录”，在主窗中央的 [网易大神官网](https://ds.163.com/) 面板用大神 App 首页右上角的扫一扫扫描“登录二维码”，在手机确认后点选绑定的战网角色。若官网只显示首页，先点网页的“登录”。登录框之外的小二维码是下载入口。面板右上角可切换手动凭据或关闭。
 3. 验证通过后，程序会尝试读取自己的资料。没显示本人时，请在顶部输入完整的 `昵称#编号`。若竞技没有记录，可切换“休闲”。
 4. 点一行对局查看双方明细。点蓝色昵称查看其他玩家，再点“返回”回到之前的记分板。显示内容取决于网易实际返回和查询权限。
 
@@ -20,14 +27,14 @@
 - **本人和开黑队友**　蓝色高亮的“我”对应登录角色，另查的玩家标“查看中”。绿色“开黑”优先标出与你直接关联的同队玩家。你未参赛时，改以正在查看的玩家为准。悬停任意昵称可查看该玩家的开黑队友。标记依据本局同队双方任一方的 `friendBnetIds`，不沿好友关系推算，缺少记录时无法判断是否单排。[社区统计口径](https://kcn-judu.github.io/watch-overwatch/algorithms/)
 - **近期对局**　“最后一击”在击杀、助攻、死亡与伤害之间，取自[单局明细](https://github.com/AddOneSecondL/Overstats/blob/b82090b9f522ff7a98b11a7026074952e54a26cf/src/client/api_structure/queryMatchInfo.md)的 `finalHit`。地图旁的“开黑 +N”表示与所查玩家直接关联的 N 位队友，悬停可看名单。打开列表即可查看，无需逐场点开。
 - 列表先显示基础战绩，主窗按顺序自动补充当前页，每场最多发起一次后台查询，命中缓存时复用。“…”表示正在读取，0 表示确实为零，“—”表示暂无数据。断网或限流时会停止本轮补充，恢复后可点玩家名旁的刷新按钮重试。后台查询不会把未点开的整场名单写进本地索引。
-- 主窗没有系统外框，Windows 11 下启用原生 DWM 圆角与主题描边（最大化自动切回直角贴合工作区）。拖动顶栏的图标、标题或空白区域可移动窗口，双击可最大化或还原。拖动四边或四角可调大小。右上角的最小化按钮保留任务栏入口，× 默认收到托盘。
+- 主窗使用 Windows 系统标题栏、最小化、最大化和关闭按钮，支持拖动标题栏、双击最大化或还原、拖边缩放以及系统贴靠。点 × 默认收到托盘。窄窗可通过左上角菜单打开收藏和历史。
 - 工具栏可切换小窗、主窗置顶、主题及设置；设置页提供“界面缩放”（自动适配 / 紧凑 / 标准 / 舒适）以适配 1080p、2K/4K 与混合 DPI 多屏环境。小窗默认置顶，左侧抓手可拖动，右下角调大小，底部调不透明度。按 Esc 收起小窗。使用普通顶层窗口，不访问游戏进程，不保证显示在独占全屏之上。
-- 标题用[资源圆体 CN Bold](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990)，正文和战绩数据用 [Noto Sans SC](https://fonts.google.com/specimen/Noto+Sans+SC)。程序内置离线字集，覆盖界面和常用汉字，其余字符由系统回退。无需安装字体。[字体许可](web/fonts/OFL.txt)
+- 字体使用系统的 Microsoft YaHei UI。文本框支持系统输入法，列表支持滚轮、拖动滚动条和翻页键。Esc 关闭当前面板，Alt+左箭头返回上一位玩家。
 - 全局热键默认关闭。设置页可填 `Ctrl+Shift+O` 显隐主窗、`Ctrl+Shift+M` 切换小窗，留空关闭。点击 × 默认收至托盘，右键托盘图标可退出。可在设置页改为直接退出。
 - 若启动时组合键被占用，设置页会标出冲突的热键。原配置保留，另一项仍可用。解除占用后在设置页再次保存即可重试注册。
-- 断网时保留已显示的数据，恢复后点重试。明确提示登录失效时请重新扫码。隐私限制、限流和账号失效分别处理。
+- 断网时保留已显示的数据，恢复后点重试。明确提示登录失效时请更新凭据，标准版也可重新扫码。隐私限制、限流和账号失效分别处理。
 
-## 扫码和诊断日志
+## 标准版扫码和通用诊断日志
 
 如果手机仅震动、电脑端没有跳转，先看面板底部状态。点“刷新二维码”会在当前面板重载官网。已在手机上确认而电脑没显示角色时，点“已确认，读取角色”，让程序向官网主动检查本次登录。它不能代替手机授权。二维码不可用时也可在同一官网面板选择短信登录，短信验证码只填在官网。五分钟未完成时面板会超时关闭，可重新打开。
 
@@ -47,7 +54,7 @@
 
 默认目录为 `%LOCALAPPDATA%\ow-cn-stats-tool`。当该目录不可写，或程序旁有空的 `portable.flag` 时，数据保存在程序同级的 `data` 目录。本机交付版保留此标志。复制程序时仅分享 EXE，不要分享自己的数据目录。凭据使用当前 Windows 用户的 DPAPI 加密，迁移后可能需要重新登录。收藏和历史保存在普通 SQLite 文件中，其他能读取该目录的程序可能看到玩家信息。退出登录只清除战绩凭据，不自动删除本地玩家记录。若玩家索引损坏，侧栏会提示临时模式，此次会话加入的记录无法跨重启保留。
 
-主界面使用本机回环地址和每次启动生成的随机密钥。扫码面板使用独立的临时 WebView2 目录，在网易官方页面内向其角色与战绩授权服务发送请求，关闭后尝试清除临时目录。登录完成后由本机直接访问网易战绩服务。英雄、地图名称从网易公开字典更新，头像限指定资源域。无需安装机器人、运行代理服务或设置游戏插件。
+两个版本的本地界面均直接调用进程内 Go 服务，启动时无需本地 HTTP 监听、网页资源或主界面浏览器配置目录。标准版的扫码面板使用独立的临时 WebView2 目录，在网易官方页面内向其角色与战绩授权服务发送请求，关闭后尝试清除临时目录。登录完成后由本机直接访问网易战绩服务。英雄、地图名称从网易公开字典更新，头像仅从指定资源域读取 PNG、JPEG 或 GIF，无法加载时显示昵称首字。无需安装机器人、运行代理服务或设置游戏插件。
 
 本工具为非官方实现。网易网页、登录方式或字段调整都可能影响可用性。[上游接口字段参考](https://github.com/AddOneSecondL/Overstats/tree/b82090b9f522ff7a98b11a7026074952e54a26cf/src/client/api_structure) · [WebView2 宿主安全建议](https://learn.microsoft.com/microsoft-edge/webview2/concepts/security)
 
@@ -56,10 +63,24 @@
 在项目根目录用 PowerShell 7 运行。需要 Go 1.27.1 或兼容版本。普通构建使用已生成的 Windows 资源，重做图标需要 GNU windres。Node 只用于前端测试。
 
 ```powershell
+# 标准版
 pwsh -NoProfile -File .\scripts\build.ps1
+pwsh -NoProfile -File .\scripts\package.ps1
+# 纯原生版
+pwsh -NoProfile -File .\scripts\build.ps1 -NativeOnly
+pwsh -NoProfile -File .\scripts\package.ps1 -NativeOnly
 ```
 
-构建脚本默认执行 Go 测试及静态检查，检测到 Node 时也会验证全部前端脚本与单测。重建 [GPT 绘制的图标](assets/LOGO.md) 时加 `-RefreshIcon`。图标、前端及本地数据库驱动均打进程序。用 [package.ps1](scripts/package.ps1) 可生成并校验仅含程序、说明、开源协议、第三方许可和空标志文件的便携包（`dist/OWStats-win-x64.zip`）。
+构建脚本默认运行 Go 测试和静态检查。Node 可用时还会检查扫码脚本和旧版界面的对照测试。重建[图标](assets/LOGO.md)时加 `-RefreshIcon`。打包脚本会核对程序哈希、图标和文件清单。两份 ZIP 分别是 `dist/OWStats-win-x64.zip` 和 `dist/OWStats-native-win-x64.zip`，均含程序、使用说明、开源协议、对应构建的第三方许可和空的便携标志。
+
+`web/` 保留旧版前端和字体供行为对照测试。正式入口不导入此包。单独验证新界面可运行以下命令。
+
+```powershell
+$env:CGO_ENABLED='0'
+$env:OW_TEST_NATIVE='1'
+go test -count=1 -run '^TestWin32Workflow$' ./internal/desktop
+go test -tags nativeonly -count=1 -run '^TestWin32Workflow$' ./internal/desktop
+```
 
 原生交互测试使用临时目录和虚构数据，测试时会短暂打开窗口。仅在单独启用官网测试时才会打开未登录的网易网页，该测试不需要扫码。
 
@@ -71,12 +92,12 @@ $env:OW_TEST_SIGNIN_PAGE='1'
 go test -count=1 -timeout 100s -v ./...
 ```
 
-验证窗口拖动与缩放可在空闲桌面另开一次测试。设置 `OW_TEST_NATIVE=1` 和 `OW_TEST_GESTURES=1` 后运行 `go test -count=1 -v ./internal/desktop -run TestPhysical`。这个用例会短暂移动鼠标，测试结束后恢复指针位置。普通构建不会触发它。
+旧版 WebView2 对照测试的窗口拖动与缩放可在空闲桌面另开一次测试。设置 `OW_TEST_NATIVE=1` 和 `OW_TEST_GESTURES=1` 后运行 `go test -count=1 -v ./internal/desktop -run TestPhysical`。这个用例会短暂移动鼠标，测试结束后恢复指针位置。普通构建不会触发它。
 
-联测可用 `OWStats.exe --check-login` 启动。该模式直接打开主窗内的扫码面板，在数据目录写入仅含时间、步骤名称及索引错误码的 `check-progress.txt`，供本机核实扫码、资料、列表、明细等状态。普通启动不写该记录。详见[验收计划](docs/ACCEPTANCE.md)和[验证记录](docs/VERIFICATION.md)。
+标准版联测可用 `OWStats.exe --check-login` 启动。该模式直接打开主窗内的扫码面板，在数据目录写入仅含时间、步骤名称及索引错误码的 `check-progress.txt`，供本机核实扫码、资料、列表、明细等状态。普通启动不写该记录。详见[验收计划](docs/ACCEPTANCE.md)和[验证记录](docs/VERIFICATION.md)。
 
 ## 开源协议与免责声明
 
 - 本项目源码采用 **GNU General Public License v3.0 only (`GPL-3.0-only`)** 许可，完整协议见 [LICENSE](LICENSE)。
-- 内嵌离线字体子集（`web/fonts/*.woff2`）继续遵循 SIL Open Font License 1.1，见 [web/fonts/OFL.txt](web/fonts/OFL.txt)；第三方代码依赖许可汇总于 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
+- 旧版对照测试用的离线字体子集（`web/fonts/*.woff2`）继续遵循 SIL Open Font License 1.1，见 [web/fonts/OFL.txt](web/fonts/OFL.txt)；第三方代码依赖许可汇总于 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
 - 本工具为玩家社区独立开发的非官方桌面客户端，与暴雪娱乐（Blizzard Entertainment）及网易大神无任何官方关联。程序仅使用用户本人授权访问公开战绩接口，不读取或修改任何游戏进程与内存，按“现状（AS IS）”提供，不作任何明示或默示担保。

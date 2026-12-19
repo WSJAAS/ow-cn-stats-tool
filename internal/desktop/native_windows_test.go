@@ -18,6 +18,9 @@ import (
 
 func nativeRun(t *testing.T, files fs.FS, tr http.RoundTripper, steps func(*App) error, initial ...config.Settings) {
 	t.Helper()
+	if !supportsScan && files != nil {
+		t.Skip("纯原生构建不运行旧版 WebView2 对照测试")
+	}
 	if os.Getenv("OW_TEST_NATIVE") != "1" {
 		t.Skip("需要交互式 Windows 桌面")
 	}
@@ -30,7 +33,9 @@ func nativeRun(t *testing.T, files fs.FS, tr http.RoundTripper, steps func(*App)
 	done := make(chan error, 1)
 	var browser windows.Handle
 	a.onReady = func() {
-		browser = processHandle(a.main)
+		if v, ok := a.main.(*referenceView); ok {
+			browser = processHandle(v.browserView)
+		}
 		go func() {
 			e := steps(a)
 			done <- e
@@ -44,7 +49,11 @@ func nativeRun(t *testing.T, files fs.FS, tr http.RoundTripper, steps func(*App)
 		}
 	})
 	defer timer.Stop()
-	err := a.run(files, tr, func(stage string) { t.Log("阶段", stage) })
+	var content windowContent = &nativeUI{}
+	if files != nil {
+		content = &referenceView{assets: files}
+	}
+	err := a.run(content, tr, func(stage string) { t.Log("阶段", stage) })
 	waitClosed(browser)
 	if err != nil {
 		t.Fatal(err)

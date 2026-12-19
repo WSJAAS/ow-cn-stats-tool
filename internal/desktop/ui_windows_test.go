@@ -95,7 +95,7 @@ func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
 func js(a *App, expression string) (string, error) {
 	result := make(chan string, 1)
 	e := onUI(a, func() error {
-		if !readScript(a.main, a.origin, expression, func(s string) { result <- s }) {
+		if !readScript(a.main.(*referenceView).browserView, a.main.(*referenceView).origin, expression, func(s string) { result <- s }) {
 			return errors.New("无法调用测试脚本")
 		}
 		return nil
@@ -136,7 +136,7 @@ func screenshot(a *App, name string) error {
 	time.Sleep(220 * time.Millisecond)
 	ch := make(chan error, 1)
 	e := onUI(a, func() error {
-		view := core(a.main)
+		view := core(a.main.(*referenceView).browserView)
 		if view == nil {
 			return errors.New("无 WebView")
 		}

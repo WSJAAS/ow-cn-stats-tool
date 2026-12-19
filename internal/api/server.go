@@ -1,4 +1,4 @@
-// Package api serves the embedded interface exclusively on the loopback address.
+// Package api handles local desktop requests and the loopback HTTP adapter.
 package api
 
 import (
@@ -34,6 +34,16 @@ type input struct {
 	Confirm  bool
 	Action   string
 	Settings config.Settings
+}
+
+// Input is shared by the native desktop client and the HTTP adapter.
+type Input = input
+
+// Call runs an in-process request with the same deadline as an HTTP request.
+func (s *Server) Call(ctx context.Context, route string, p Input) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	return s.route(ctx, route, p)
 }
 
 func (s *Server) Handler(origin, secret string, assets fs.FS) http.Handler {
@@ -83,10 +93,8 @@ func (s *Server) Handler(origin, secret string, assets fs.FS) http.Handler {
 			failure(w, 400, "请求格式错误")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
-		defer cancel()
 		route := strings.TrimPrefix(r.URL.Path, "/api/")
-		data, e := s.route(ctx, route, p)
+		data, e := s.Call(r.Context(), route, p)
 		if e != nil {
 			code := 422
 			switch {
@@ -198,9 +206,12 @@ func (s *Server) route(ctx context.Context, route string, p input) (any, error) 
 		if !p.Confirm {
 			return nil, errInput
 		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		if s.db.ClearAll() != nil {
 			return nil, errLocal
 		}
+		s.indexGeneration++
 		return s.library()
 	case "check", "profile", "matches", "match-row", "detail":
 		return s.online(ctx, route, p)
@@ -210,7 +221,7 @@ func (s *Server) route(ctx context.Context, route string, p input) (any, error) 
 
 func (s *Server) online(ctx context.Context, route string, p input) (any, error) {
 	s.mu.Lock()
-	client := s.client
+	client, generation := s.client, s.indexGeneration
 	ownName, owner := s.name, s.owner
 	s.mu.Unlock()
 	if client == nil {
@@ -279,7 +290,7 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 	}
 	// No stale response is allowed to repopulate the index after logout or a session change.
 	s.mu.Lock()
-	if client != s.client {
+	if client != s.client || generation != s.indexGeneration || ctx.Err() != nil {
 		s.mu.Unlock()
 		return nil, errChanged
 	}

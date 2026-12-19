@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -47,9 +48,10 @@ const (
 	productTitle = "飞天小鱿"
 	// Popup, clipping, system menu and standard resize/minimize/maximize,
 	// without WS_CAPTION. The WebView occupies the entire window.
-	styleMain       = 0x820F0000
-	styleMini       = 0x82000000
-	exMini          = 0x00080088
+	styleFrameless      = 0x820F0000
+	styleMain           = 0x02CF0000 // WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
+	styleMini           = 0x82000000
+	exMini              = 0x00080088
 	dwmUseDarkMode      = 20
 	dwmCornerPreference = 33
 	dwmBorderColor      = 34
@@ -57,29 +59,29 @@ const (
 	dwmCornerRound      = 2
 	dwmColorNone        = 0xfffffffe
 	wmClose             = 0x10
-	wmSize          = 5
-	wmMove          = 3
-	wmFocus         = 7
-	wmMinMax        = 0x24
-	wmNCCalcSize    = 0x83
-	wmSysCommand    = 0x112
-	wmDestroy       = 2
-	wmDPI           = 0x02E0
-	wmHotkey        = 0x312
-	wmTray          = 0x8001
-	wmDispatch      = 0x8002
-	wmWake          = 0x8003
-	wmDisplayChange = 0x007e
-	wmTimer         = 0x113
-	swHide          = 0
-	swShow          = 5
-	swRestore       = 9
-	noMoveSize      = 0x13
-	noZOrder        = 4
-	noActivate      = 16
-	frameChanged    = 32
-	topmost         = ^uintptr(0)
-	notTopmost      = ^uintptr(1)
+	wmSize              = 5
+	wmMove              = 3
+	wmFocus             = 7
+	wmMinMax            = 0x24
+	wmNCCalcSize        = 0x83
+	wmSysCommand        = 0x112
+	wmDestroy           = 2
+	wmDPI               = 0x02E0
+	wmHotkey            = 0x312
+	wmTray              = 0x8001
+	wmDispatch          = 0x8002
+	wmWake              = 0x8003
+	wmDisplayChange     = 0x007e
+	wmTimer             = 0x113
+	swHide              = 0
+	swShow              = 5
+	swRestore           = 9
+	noMoveSize          = 0x13
+	noZOrder            = 4
+	noActivate          = 16
+	frameChanged        = 32
+	topmost             = ^uintptr(0)
+	notTopmost          = ^uintptr(1)
 )
 
 type point struct{ X, Y int32 }
@@ -107,7 +109,7 @@ type monitorInfo struct {
 type minMaxInfo struct{ Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack point }
 
 func ptr[T any](p *T) uintptr                     { return uintptr(unsafe.Pointer(p)) }
-func wide(s string) *uint16                       { return windows.StringToUTF16Ptr(s) }
+func wide(s string) *uint16                       { return windows.StringToUTF16Ptr(strings.ReplaceAll(s, "\x00", "")) }
 func first(r uintptr, _ uintptr, _ error) uintptr { return r }
 func shown(h uintptr) bool                        { return h != 0 && first(procVisible.Call(h)) != 0 }
 func dpiOf(h uintptr) int32 {
@@ -185,13 +187,15 @@ func (a *App) registerClass() bool {
 	return first(user.NewProc("RegisterClassExW").Call(ptr(&wc))) != 0
 }
 
-// Windows paints exposed pixels before WebView2 catches up during a resize.
-// Use the same --bg as the page (Win32 COLORREF is 0xBBGGRR).
+// Match the exposed pixels during a resize to the current theme.
 func (a *App) background(dark bool) {
 	a.dark = dark
 	color := uintptr(0xfbf6f3)
 	if dark {
 		color = 0x241710
+	}
+	if ui, ok := a.main.(*nativeUI); ok {
+		color = uintptr(ui.c.bg)
 	}
 	brush := first(gdi.NewProc("CreateSolidBrush").Call(color))
 	if brush != 0 {
@@ -228,8 +232,18 @@ func (a *App) applyFrame() {
 	setAttr.Call(a.hwnd, dwmBorderColor, ptr(&border), 4)
 }
 
+func (a *App) frameless() bool {
+	_, native := a.main.(*nativeUI)
+	return a.mini || !native
+}
+func (a *App) mainStyle() uintptr {
+	if a.frameless() {
+		return styleFrameless
+	}
+	return styleMain
+}
 func (a *App) create(title string, r Rect) uintptr {
-	h := first(user.NewProc("CreateWindowExW").Call(0, ptr(wide(a.class)), ptr(wide(title)), styleMain,
+	h := first(user.NewProc("CreateWindowExW").Call(0, ptr(wide(a.class)), ptr(wide(title)), a.mainStyle(),
 		uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0, 0, a.instance, 0))
 	if h != 0 {
 		a.hwnd = h
@@ -242,7 +256,7 @@ func alert(message string) {
 }
 func (a *App) applyStyle() {
 	h := a.hwnd
-	style, ex := uintptr(styleMain), uintptr(0)
+	style, ex := a.mainStyle(), uintptr(0)
 	if a.mini {
 		style = styleMini
 		ex = exMini

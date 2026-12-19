@@ -1,9 +1,6 @@
 package desktop
 
-import (
-	"github.com/jchv/go-webview2/webviewloader"
-	"runtime"
-)
+import "runtime"
 
 // One controller per surface. All completions run on the STA. In particular,
 // never run a nested message loop while a controller is being constructed.
@@ -11,47 +8,6 @@ type browserView struct {
 	hwnd   uintptr
 	ctl    *comObject
 	closed bool
-}
-
-func (v *browserView) create(hwnd uintptr, path string, done func(bool)) {
-	v.hwnd = hwnd
-	loaded := handler(func(hr, value uintptr) {
-		if v.closed {
-			return
-		}
-		if int32(hr) < 0 || value == 0 {
-			done(false)
-			return
-		}
-		env := (*comObject)(address(value))
-		created := handler(func(result, c uintptr) {
-			if int32(result) < 0 || c == 0 {
-				if !v.closed {
-					done(false)
-				}
-				return
-			}
-			ctl := (*comObject)(address(c))
-			if v.closed {
-				ctl.call(controllerClose)
-				return
-			}
-			ctl.call(1)
-			v.ctl = ctl
-			done(true)
-		})
-		defer created.release()
-		if int32(env.call(3, hwnd, ptr(created))) < 0 {
-			done(false)
-		}
-	})
-	defer loaded.release()
-	dir := wide(path)
-	res, err := webviewloader.CreateCoreWebView2EnvironmentWithOptions(nil, dir, 0, ptr(loaded))
-	runtime.KeepAlive(dir)
-	if err != nil || int32(res) < 0 {
-		done(false)
-	}
 }
 
 func (v *browserView) Resize() {

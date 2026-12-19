@@ -1,0 +1,353 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"ow-cn-stats-tool/internal/api"
+	"ow-cn-stats-tool/internal/config"
+	"ow-cn-stats-tool/internal/dashen"
+	"ow-cn-stats-tool/internal/store"
+)
+
+// The UI, HWNDs and GDI objects belong to the STA. Workers only own their
+// request and deliver results back through App.post.
+type nativeUI struct {
+	canvas
+	reportState
+	panelState
+	a                                                      *App
+	ctx                                                    context.Context
+	cancel                                                 context.CancelFunc
+	edits                                                  map[string]*editControl
+	focusNext                                              string
+	signedIn, mini, drawer, tip, annotating                bool
+	account, sessionNotice, notice, panel, scanStage       string
+	lib                                                    store.Library
+	libSeq, lookupSeq                                      uint64
+	candidates                                             []store.Player
+	results                                                bool
+	selected, firstCandidate                               int
+	maxScroll, scrollPanel, railScroll, railMax, railWidth int
+	alpha                                                  int
+	saving                                                 bool
+	pendingPrefs                                           []func()
+	dragScroll                                             func(int)
+	query                                                  string
+	avatar                                                 playerAvatar
+}
+
+func (u *nativeUI) start(a *App) error {
+	u.a = a
+	u.ctx, u.cancel = context.WithCancel(context.Background())
+	u.edits = make(map[string]*editControl)
+	u.fonts = make(map[int]uintptr)
+	u.mx, u.my = -1, -1
+	u.resetReports()
+	u.readSession()
+	u.applyTheme()
+	a.display()
+	a.markReady()
+	u.refreshLibrary()
+	if u.signedIn {
+		u.loadPlayer(api.Input{Self: true}, false, false)
+	}
+	return nil
+}
+func (u *nativeUI) readSession() {
+	session := u.a.backend.Session()
+	u.signedIn, _ = session["signedIn"].(bool)
+	u.account, _ = session["name"].(string)
+	u.sessionNotice, _ = session["notice"].(string)
+	if !supportsScan {
+		u.sessionNotice = strings.ReplaceAll(u.sessionNotice, "重新扫码或更新凭据", "更新凭据")
+	}
+}
+func (u *nativeUI) afterLogin() {
+	u.closePanels()
+	u.clearQuery()
+	u.resetReports()
+	u.readSession()
+	u.refreshLibrary()
+	if u.signedIn {
+		u.loadPlayer(api.Input{Self: true}, false, false)
+	}
+}
+func (u *nativeUI) expired(err error) bool {
+	if !errors.Is(err, dashen.ErrExpired) {
+		return false
+	}
+	u.readSession()
+	if u.signedIn {
+		return false
+	}
+	u.resetReports()
+	if u.panel != "scan" && u.panel != "manual" {
+		u.closePanels()
+	}
+	u.toast(u.sessionNotice)
+	return true
+}
+func (u *nativeUI) close() {
+	u.cancel()
+	u.cancelPanel()
+	u.resetReports()
+	u.destroyEdits()
+	for _, font := range u.fonts {
+		deleteObject.Call(font)
+	}
+}
+func (u *nativeUI) redraw() {
+	if u.a != nil && !u.a.quitting {
+		invalidate.Call(u.a.hwnd, 0, 0)
+	}
+}
+func (u *nativeUI) Resize()                            { u.redraw() }
+func (u *nativeUI) Show()                              { u.redraw() }
+func (u *nativeUI) Hide()                              {}
+func (u *nativeUI) Focus()                             {}
+func (u *nativeUI) NotifyParentWindowPositionChanged() {}
+
+func (u *nativeUI) notify(kind, message string) {
+	switch kind {
+	case "view":
+		if u.mini != u.a.mini {
+			u.mini = u.a.mini
+			u.closePanels()
+			u.syncMini()
+			u.notice = ""
+		}
+	case "settings":
+		u.openSettings()
+	case "theme":
+		u.cycleTheme()
+	case "warn", "cancel":
+		if kind == "cancel" {
+			u.closePanels()
+		}
+		u.toast(message)
+	case "open-login":
+		u.openScan()
+	case "login-error":
+		u.closePanels()
+		u.reportError = message
+		u.retry = u.openScan
+		u.toast(message)
+	case "login-status":
+		u.scanStage = message
+	case "signed-in":
+		u.afterLogin()
+	}
+	u.redraw()
+}
+func (u *nativeUI) fetch(ctx context.Context, route string, p api.Input, done func(any, error)) {
+	a := u.a
+	a.cleanup.Add(1)
+	go func() {
+		defer a.cleanup.Done()
+		result, err := a.backend.Call(ctx, route, p)
+		if ctx.Err() == nil {
+			a.post(func() {
+				if ctx.Err() == nil && !a.quitting {
+					done(result, err)
+				}
+			})
+		}
+	}()
+}
+
+func (u *nativeUI) openPanel(name string) {
+	if u.a.mini {
+		u.a.show(false)
+	}
+	u.closePanels()
+	if u.detail != nil || u.detailBusy {
+		u.closeDetail()
+	}
+	u.panel = name
+	u.notice = ""
+	u.redraw()
+}
+func (u *nativeUI) closePanels() {
+	if u.panel == "scan" && u.a.login != nil {
+		u.a.backend.Event("login-cancelled")
+		u.a.closeLogin()
+	}
+	if u.panel != "" {
+		u.destroyEdits()
+	}
+	u.cancelPanel()
+	u.closeResults()
+	u.panel, u.tab, u.focusNext = "", "", ""
+	u.drawer = false
+	u.scrollPanel = 0
+	u.redraw()
+}
+func (u *nativeUI) openScan() {
+	if !supportsScan {
+		u.openManual()
+		return
+	}
+	u.openPanel("scan")
+	u.scanStage = "waiting"
+	u.a.openLogin()
+}
+func (u *nativeUI) toast(s string) {
+	u.notice = s
+	u.timer(toastTimer, 3100)
+	u.redraw()
+}
+
+func (u *nativeUI) refreshLibrary() {
+	u.libSeq++
+	seq := u.libSeq
+	u.fetch(u.ctx, "library", api.Input{}, func(data any, err error) {
+		if seq != u.libSeq {
+			return
+		}
+		if err != nil {
+			u.toast(err.Error())
+			return
+		}
+		u.lib = data.(store.Library)
+		u.redraw()
+	})
+}
+func (u *nativeUI) annotate(note string, favorite, closeNote bool) {
+	if u.annotating || u.profile == nil {
+		return
+	}
+	id := u.profile.Player.ID
+	u.annotating = true
+	panelID := u.panelID
+	u.fetch(u.ctx, "annotate", api.Input{ID: id, Note: note, Favorite: favorite}, func(data any, err error) {
+		u.annotating = false
+		if err != nil {
+			u.toast(err.Error())
+			return
+		}
+		update := func(p *dashen.Profile) {
+			if p != nil && p.Player.ID == id {
+				p.Player.Note = strings.TrimSpace(note)
+				p.Player.Favorite = favorite
+			}
+		}
+		update(u.profile)
+		for _, page := range u.stack {
+			update(page.profile)
+		}
+		u.libSeq++
+		u.lib = data.(store.Library)
+		if closeNote && panelID == u.panelID {
+			u.closePanels()
+		}
+		u.redraw()
+	})
+}
+func (u *nativeUI) favorite() {
+	if u.profile != nil {
+		p := u.profile.Player
+		u.annotate(p.Note, !p.Favorite, false)
+	}
+}
+func (u *nativeUI) forget(id string) {
+	if id == "" && !u.confirm("清空最近查询", "只清空最近查询，保留收藏、备注和本地玩家索引。") {
+		return
+	}
+	u.fetch(u.ctx, "history", api.Input{ID: id}, func(data any, err error) {
+		if err != nil {
+			u.toast(err.Error())
+			return
+		}
+		u.libSeq++
+		u.lib = data.(store.Library)
+		u.redraw()
+	})
+}
+func (u *nativeUI) purge() {
+	if !u.confirm("清空本地玩家记录", "删除全部收藏、备注、查询历史和同局索引。此操作无法撤销。") {
+		return
+	}
+	u.resetReports()
+	u.fetch(u.ctx, "clear", api.Input{Confirm: true}, func(data any, err error) {
+		if err != nil {
+			u.toast(err.Error())
+			return
+		}
+		u.libSeq++
+		u.lib = data.(store.Library)
+		u.closePanels()
+	})
+}
+func (u *nativeUI) logout() {
+	if !u.confirm("退出登录", "将删除本机战绩授权。收藏、备注和查询记录会保留。") {
+		return
+	}
+	u.fetch(u.ctx, "logout", api.Input{}, func(_ any, err error) {
+		u.resetReports()
+		u.readSession()
+		u.closePanels()
+		u.clearQuery()
+		if err != nil {
+			u.toast(err.Error())
+			return
+		}
+		u.toast("已退出登录")
+	})
+}
+
+// Settings are applied by the window thread and committed by the backend.
+// Merge only the changed fields, even when an earlier save is still running.
+func (u *nativeUI) savePrefs(p config.Settings, done func(error)) {
+	before := u.a.prefs
+	job := func() {
+		next := u.a.prefs
+		if p.Theme != before.Theme {
+			next.Theme = p.Theme
+		}
+		if p.Scale != before.Scale {
+			next.Scale = p.Scale
+		}
+		if p.MainKey != before.MainKey {
+			next.MainKey = p.MainKey
+		}
+		if p.MiniKey != before.MiniKey {
+			next.MiniKey = p.MiniKey
+		}
+		if p.Opacity != before.Opacity {
+			next.Opacity = p.Opacity
+		}
+		if p.ExitOnClose != before.ExitOnClose {
+			next.ExitOnClose = p.ExitOnClose
+		}
+		if p.Collapsed != before.Collapsed {
+			next.Collapsed = p.Collapsed
+		}
+		u.saving = true
+		u.fetch(u.ctx, "settings", api.Input{Settings: next}, func(_ any, err error) {
+			u.applyTheme()
+			if done != nil {
+				done(err)
+			} else if err != nil {
+				u.toast(err.Error())
+			}
+			u.saving = false
+			if len(u.pendingPrefs) > 0 {
+				f := u.pendingPrefs[0]
+				u.pendingPrefs = u.pendingPrefs[1:]
+				f()
+			}
+		})
+	}
+	if u.saving {
+		u.pendingPrefs = append(u.pendingPrefs, job)
+	} else {
+		job()
+	}
+}
+func (u *nativeUI) cycleTheme() {
+	p := u.a.prefs
+	p.Theme = map[string]string{"system": "light", "light": "dark", "dark": "system"}[p.Theme]
+	u.savePrefs(p, nil)
+}

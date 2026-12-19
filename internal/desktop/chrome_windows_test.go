@@ -49,7 +49,7 @@ func TestFramelessAndType(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		if err := waitJS(a, `innerWidth===720 && document.querySelector('#bar').scrollWidth<=innerWidth && document.querySelector('#query').clientWidth>145`); err != nil {
+		if err := waitJS(a, `innerWidth===720 && document.body.classList.contains('collapsed') && document.querySelector('#bar').scrollWidth<=innerWidth && document.querySelector('#query').clientWidth>145`); err != nil {
 			return err
 		}
 		if err := screenshot(a, "min-width"); err != nil {

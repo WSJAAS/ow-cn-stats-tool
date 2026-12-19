@@ -1,3 +1,5 @@
+//go:build !nativeonly
+
 package desktop
 
 import (
@@ -6,16 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/jchv/go-webview2/webviewloader"
 	"ow-cn-stats-tool/internal/auth"
 	"ow-cn-stats-tool/internal/dashen"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
 )
 
-const official = "https://ds.163.com"
+const supportsScan = true
 
 //go:embed signin.js
 var signInScript string
@@ -77,6 +80,10 @@ func (a *App) openLogin() {
 	if a.login != nil {
 		a.layoutLogin()
 		a.login.view.Show()
+		return
+	}
+	if v, e := webviewloader.GetInstalledVersion(); e != nil || v == "" {
+		a.notify("login-error", "官网扫码需要 Microsoft Edge WebView2 Runtime，请改用手动凭据或安装运行时。")
 		return
 	}
 	a.opening = true
@@ -250,7 +257,9 @@ func (a *App) pollLogin() {
 			}
 			c.Name = msg.Name
 			l.validating = true
+			a.cleanup.Add(1)
 			go func() {
+				defer a.cleanup.Done()
 				err := a.backend.Login(l.ctx, l.attempt, c)
 				a.post(func() {
 					if a.login != l {
@@ -288,32 +297,43 @@ func (a *App) pollLogin() {
 	}
 }
 
-// Enabled only for a user-initiated local check. This file never receives URLs,
-// identities, API responses or error texts. A normal launch creates no record.
-func verificationLog(dir string) func(string) {
-	path := filepath.Join(dir, "check-progress.txt")
-	_ = os.WriteFile(path, nil, 0600)
-	var mu sync.Mutex
-	return func(event string) {
-		switch event {
-		case "window", "ready", "login-window", "waiting", "sign-in", "choose", "authorizing", "approved", "unbound", "retry", "unavailable", "signed-in", "profile", "matches", "detail", "login-timeout", "validation-offline", "validation-expired", "validation-empty", "validation-failed", "profile-failed", "matches-failed", "detail-failed", "matches-empty", "login-cancelled":
-		case "starting", "index-ready", "index-open", "path-unavailable", "access-denied", "login-panel":
-		case "qr-ready", "qr-expired", "qr-missing", "qr-blocked", "qr-rejected", "qr-scanned", "qr-stalled", "qr-refresh", "check-roles":
-		default:
-			if !strings.HasPrefix(event, "sqlite-") {
-				return
-			}
-			if _, e := strconv.Atoi(strings.TrimPrefix(event, "sqlite-")); e != nil {
-				return
-			}
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		f, e := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0600)
-		if e != nil {
+func (v *browserView) create(hwnd uintptr, path string, done func(bool)) {
+	v.hwnd = hwnd
+	loaded := handler(func(hr, value uintptr) {
+		if v.closed {
 			return
 		}
-		defer f.Close()
-		_, _ = f.WriteString(time.Now().Format("15:04:05") + " " + event + "\n")
+		if int32(hr) < 0 || value == 0 {
+			done(false)
+			return
+		}
+		env := (*comObject)(address(value))
+		created := handler(func(result, c uintptr) {
+			if int32(result) < 0 || c == 0 {
+				if !v.closed {
+					done(false)
+				}
+				return
+			}
+			ctl := (*comObject)(address(c))
+			if v.closed {
+				ctl.call(controllerClose)
+				return
+			}
+			ctl.call(1)
+			v.ctl = ctl
+			done(true)
+		})
+		defer created.release()
+		if int32(env.call(3, hwnd, ptr(created))) < 0 {
+			done(false)
+		}
+	})
+	defer loaded.release()
+	dir := wide(path)
+	res, err := webviewloader.CreateCoreWebView2EnvironmentWithOptions(nil, dir, 0, ptr(loaded))
+	runtime.KeepAlive(dir)
+	if err != nil || int32(res) < 0 {
+		done(false)
 	}
 }
