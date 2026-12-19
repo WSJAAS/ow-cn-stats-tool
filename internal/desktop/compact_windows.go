@@ -14,7 +14,7 @@ func (u *nativeUI) drawMini(w, h int) {
 	u.hit("drag", "拖动小窗", 0, 0, 32, 44, func() {})
 	u.center(0, 0, 32, 44, -17, u.c.muted, "⠿")
 	u.edit("query", "", "战网名#编号 / 本地昵称", 32, 7, w-158, 30, false)
-	u.button("search", "查", w-122, 7, 30, 30, "active", func() { u.lookup(true) })
+	u.button("search", "查", w-122, 7, 30, 30, "active", u.focusQuery)
 	u.button("quick", "☆", w-90, 7, 26, 30, "plain", u.quick)
 	u.button("main", "展开", w-64, 7, 38, 30, "plain", func() { u.a.show(false) })
 	u.button("hide", "×", w-26, 7, 24, 30, "plain", u.a.hide)
@@ -32,13 +32,20 @@ func (u *nativeUI) drawMini(w, h int) {
 		u.button("login", label, w/2-62, y+86, 124, 36, "primary", action)
 	} else {
 		p := u.profile.Player
-		mode, next := "竞技", "leisure"
-		if u.recentMode == "leisure" || u.recentMode == "" && u.mode == "leisure" {
-			mode, next = "休闲", "sport"
+		mode, next := modeLabel(u.mode), "leisure"
+		if u.targetMode() == "leisure" {
+			next = "sport"
+		}
+		if u.recentMode != "" {
+			mode = modeLabel(u.recentMode)
 		}
 		u.text(12, y+4, w-148, 25, -15, u.c.ink, p.Name)
 		u.text(12, y+27, w-148, 18, 12, u.c.muted, p.Note)
-		u.button("miniMode", mode, w-134, y+8, 48, 30, "active", func() { u.loadMatches(next, 1, false) })
+		labelMode := mode
+		if u.listBusy {
+			labelMode = modeLabel(u.targetMode()) + "…"
+		}
+		u.button("miniMode", labelMode, w-134, y+8, 48, 30, "active", func() { u.loadMatches(next, 1, false) })
 		label := "☆"
 		if p.Favorite {
 			label = "★"
@@ -65,8 +72,13 @@ func (u *nativeUI) drawMini(w, h int) {
 			hint = "正在更新…"
 		}
 	}
-	if u.reportError != "" {
-		hint = u.reportError
+	if u.reportError != "" && u.retry != nil {
+		u.box(0, h-36, w, 36, 0, u.c.badBg)
+		u.text(10, h-36, w-98, 36, 13, u.c.bad, u.reportError)
+		u.hit("miniError", u.reportError, 8, h-36, w-96, 36, nil)
+		u.button("retry", "重试", w-84, h-32, 60, 28, "soft", u.retry)
+		u.hit("resize", "调整小窗大小", w-20, h-24, 20, 24, func() {})
+		return
 	}
 	u.text(12, h-32, w-224, 28, 12, u.c.muted, hint)
 	u.text(w-197, h-32, 45, 28, 12, u.c.muted, "透明度")
@@ -109,7 +121,12 @@ func (u *nativeUI) drawScan(w, h int) {
 	width, height := min(w-28, 940), min(h-28, 780)
 	x, y := (w-width)/2, (h-height)/2
 	u.box(x, y, width, height, 12, u.c.surface)
-	u.text(x+18, y, width-258, 56, -17, u.c.ink, "网易大神扫码登录    ·    ds.163.com")
+	title := "网易大神扫码登录"
+	if u.loginTarget != nil {
+		title = "登录后查询 " + u.loginTarget.Name
+	}
+	u.text(x+18, y, width-355, 56, -17, u.c.ink, title)
+	u.right(x+width-348, y, 134, 56, 14, u.c.muted, "ds.163.com")
 	u.button("manual", "手动凭据", x+width-188, y+12, 96, 32, "link", u.openManual)
 	u.button("scanClose", "关闭", x+width-80, y+12, 66, 32, "soft", u.closePanels)
 	y += height - 46

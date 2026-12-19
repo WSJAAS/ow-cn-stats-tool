@@ -7,12 +7,77 @@ import (
 	"strconv"
 	"testing"
 
+	"ow-cn-stats-tool/internal/api"
 	"ow-cn-stats-tool/internal/dashen"
 	"ow-cn-stats-tool/internal/store"
 )
 
 func reportProfile(id string) *dashen.Profile {
 	return &dashen.Profile{Player: store.Player{ID: id}}
+}
+
+func TestReportRefreshFollowsLastListSelection(t *testing.T) {
+	var s reportState
+	s.setPlayer(reportProfile("1"), false)
+	s.setMatches("sport", 2, []dashen.Match{{ID: "old"}})
+	s.hero = "猎空"
+	if !s.beginList(matchTarget{"leisure", 1}) {
+		t.Fatal("mode switch did not start")
+	}
+	old := s.listReq.start(t.Context())
+	// Refresh while changing mode cancels the stale list but keeps its destination.
+	s.beginPlayer(playerQuery{reload: s.targetList()})
+	if old.Err() == nil || s.targetMode() != "leisure" || s.mode != "sport" || s.page != 2 {
+		t.Fatal("refresh lost the pending mode or replaced the displayed page")
+	}
+	// Reversing the selection, then changing page, must not issue a second
+	// list request before the refreshed profile is available.
+	if s.beginList(matchTarget{"sport", 1}) || s.targetMode() != "sport" ||
+		s.beginList(matchTarget{"sport", 3}) || s.targetList().page != 3 {
+		t.Fatal("pending refresh did not follow the final mode and page")
+	}
+	if s.rows[0].ID != "old" || s.hero != "猎空" || s.page != 2 {
+		t.Fatal("visible data changed before success")
+	}
+	s.profileBusy = false
+	if !s.beginList(s.targetList()) || s.targetList() != (matchTarget{"sport", 3}) {
+		t.Fatal("refresh requested the old page")
+	}
+	s.listBusy = false // a failed request must leave the original list selected
+	if s.targetList() != (matchTarget{"sport", 2}) || s.hero != "猎空" {
+		t.Fatal("original selection lost after error")
+	}
+}
+
+func TestReportSearchDraftAndOwner(t *testing.T) {
+	const owner = "北港夜航#12567"
+	draft := "聊天中  海上来风＃８２８２"
+	search := playerQuery{input: api.Input{Name: "海上来风#8282"}, draft: &draft}
+	if !search.needsOwner(owner) || !search.consumes(draft) || search.name() != "海上来风#8282" {
+		t.Fatal("search lost original text or target")
+	}
+	search.input.Refresh = true // retrying the same query
+	if !search.consumes(draft) || search.consumes("下一位玩家") {
+		t.Fatal("retry consumed an unrelated draft")
+	}
+	search.input.Name = owner
+	if search.needsOwner(owner) {
+		t.Fatal("searching for self would fetch self twice")
+	}
+	refresh := playerQuery{input: api.Input{ID: "12345", Refresh: true}}
+	if refresh.needsOwner(owner) || refresh.consumes(draft) || refresh.consumes("") {
+		t.Fatal("refresh must not consume search input")
+	}
+}
+
+func TestReportListActionCancelsUnrelatedProfile(t *testing.T) {
+	var s reportState
+	s.setPlayer(reportProfile("1"), false)
+	s.beginPlayer(playerQuery{input: api.Input{ID: "2"}})
+	other := s.playerReq.start(t.Context())
+	if !s.beginList(matchTarget{"leisure", 1}) || other.Err() == nil || s.profileBusy || s.profile.Player.ID != "1" {
+		t.Fatal("late profile could still replace the newly selected list")
+	}
 }
 
 func TestReportRefreshPagingAndMini(t *testing.T) {

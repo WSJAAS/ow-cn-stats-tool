@@ -5,7 +5,9 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 
 	"ow-cn-stats-tool/internal/api"
 	"ow-cn-stats-tool/internal/dashen"
@@ -37,6 +39,7 @@ type reportPage struct {
 
 type reportState struct {
 	reportPage
+	loading                           matchTarget
 	stack                             []reportPage
 	listBusy, profileBusy, detailBusy bool
 	chainBusy, chainFailed            bool
@@ -45,6 +48,47 @@ type reportState struct {
 
 	playerReq, listReq, detailReq, rowReq reportRequest
 	rowIndex, detailIndex                 int
+}
+
+// Keep the requested list separate from the one still visible while loading.
+type matchTarget struct {
+	mode string
+	page int
+}
+
+func (s *reportState) targetList() matchTarget {
+	if s.listBusy {
+		return s.loading
+	}
+	return matchTarget{s.mode, s.page}
+}
+
+func (s *reportState) targetMode() string { return s.targetList().mode }
+
+type playerQuery struct {
+	input  api.Input
+	chain  bool
+	draft  *string // Only an explicit search may consume its submitted text.
+	reload matchTarget
+}
+
+func (q playerQuery) name() string {
+	switch {
+	case q.input.Self:
+		return "我的战绩"
+	case q.input.Name != "":
+		return q.input.Name
+	default:
+		return q.input.ID
+	}
+}
+
+func (q playerQuery) consumes(text string) bool {
+	return q.draft != nil && *q.draft == text
+}
+
+func (q playerQuery) needsOwner(account string) bool {
+	return q.draft != nil && !q.input.Self && (q.input.Name == "" || !strings.EqualFold(q.input.Name, account))
 }
 
 // Requests and their callbacks are started on the UI thread. Cancellation
@@ -107,46 +151,84 @@ func (s *reportState) setPlayer(profile *dashen.Profile, chain bool) {
 }
 
 func (u *nativeUI) loadPlayer(p api.Input, chain, refresh bool) {
+	p.Refresh = refresh
+	q := playerQuery{input: p, chain: chain}
+	if refresh && u.profile != nil && p.ID == u.profile.Player.ID {
+		q.input.Name = u.profile.Player.Name
+		q.reload = u.targetList()
+	}
+	u.requestPlayer(q)
+}
+
+func (u *nativeUI) searchPlayer(p api.Input) {
+	draft := u.query
+	u.requestPlayer(playerQuery{input: p, draft: &draft})
+}
+
+func (s *reportState) beginPlayer(q playerQuery) {
+	s.listReq.stop()
+	s.rowReq.stop()
+	s.detailReq.stop()
+	s.detailBusy = false
+	s.listBusy, s.loading = q.reload.mode != "", q.reload
+	s.profileBusy, s.chainBusy, s.chainFailed = true, q.chain, false
+	s.reportError, s.retry = "", nil
+}
+
+func (u *nativeUI) requestPlayer(q playerQuery) {
 	if !u.signedIn {
 		u.openScan()
 		return
 	}
-	if chain && (u.chainBusy || u.detail == nil) {
+	if q.chain && (u.chainBusy || u.detail == nil) {
 		return
 	}
-	u.profileBusy, u.chainBusy, u.chainFailed = true, chain, false
-	u.reportError, u.retry = "", nil
+	u.beginPlayer(q)
 	u.redraw()
-	querySeq := u.lookupSeq
-	p.Refresh = refresh
-	u.fetchReport(&u.playerReq, "profile", p, func(data any, err error) {
+	finish := func(data any, err error) {
 		u.profileBusy, u.chainBusy = false, false
 		if err != nil {
 			if u.expired(err) {
 				return
 			}
-			u.chainFailed = chain
-			u.reportError = err.Error()
-			u.retry = func() { u.loadPlayer(p, chain, true) }
-			if u.a.mini {
-				u.toast(u.reportError)
+			if u.listBusy {
+				q.reload, u.listBusy = u.loading, false
 			}
+			u.chainFailed = q.chain
+			u.reportError = q.name() + " · " + err.Error()
+			q.input.Refresh = true
+			u.retry = func() { u.requestPlayer(q) }
 			u.redraw()
+			u.fillMatchRows()
 			return
 		}
-		u.setPlayer(data.(*dashen.Profile), chain)
+		u.setPlayer(data.(*dashen.Profile), q.chain)
 		// An earlier request must not dismiss a newly opened scan or settings
 		// panel, or erase a new query that the user has already started typing.
 		if u.panel == "note" && u.profile.Player.ID != u.notePlayerID {
 			u.closePanels()
 		}
-		if u.panel == "" && querySeq == u.lookupSeq {
+		if q.consumes(u.query) {
 			u.clearQuery()
 		}
 		u.drawer = false
-		u.loadMatches(u.mode, u.page, refresh)
+		target := u.targetList()
+		u.loadMatches(target.mode, target.page, q.input.Refresh)
 		u.refreshLibrary()
-	})
+	}
+	// A search submitted before login needs the account owner's identity for
+	// shared-match authorization and the scoreboard, not the owner's match list.
+	if u.profile == nil && q.needsOwner(u.account) {
+		u.fetchReport(&u.playerReq, "profile", api.Input{Self: true}, func(data any, err error) {
+			if err != nil || (q.input.ID != "" && data.(*dashen.Profile).Player.ID == q.input.ID) {
+				finish(data, err)
+				return
+			}
+			u.fetchReport(&u.playerReq, "profile", q.input, finish)
+		})
+		return
+	}
+	u.fetchReport(&u.playerReq, "profile", q.input, finish)
 }
 
 func (s *reportState) setMatches(mode string, page int, matches []dashen.Match) bool {
@@ -169,25 +251,46 @@ func (s *reportState) setMatches(mode string, page int, matches []dashen.Match) 
 	return true
 }
 
+func (s *reportState) beginList(target matchTarget) bool {
+	// A refresh already has a profile request in flight. Change only its
+	// destination, so the completion loads the final selection exactly once.
+	if s.profileBusy && s.listBusy {
+		s.loading = target
+		return false
+	}
+	s.playerReq.stop()
+	s.profileBusy = false
+	s.rowReq.stop()
+	s.dismissScore()
+	s.reportError, s.retry = "", nil
+	s.listBusy, s.loading = true, target
+	return true
+}
+
 func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 	if u.profile == nil || page < 1 {
 		return
 	}
-	u.rowReq.stop()
-	u.dismissScore()
-	u.reportError, u.retry = "", nil
-	u.listBusy = true
+	start := u.beginList(matchTarget{mode, page})
 	u.redraw()
+	if !start {
+		return
+	}
 	p := api.Input{ID: u.profile.Player.ID, Mode: mode, Page: page, Refresh: refresh}
 	finish := func(data any, err error) {
+		changed := u.mode != mode || u.page != page
 		u.listBusy = false
 		if err != nil {
 			if u.expired(err) {
 				return
 			}
-			u.reportError = err.Error()
+			label := modeLabel(mode)
+			u.reportError = fmt.Sprintf("%s · 第 %d 页 · %s", label, page, err)
 			u.retry = func() { u.loadMatches(mode, page, true) }
 		} else if u.setMatches(mode, page, data.([]dashen.Match)) {
+			if changed && !u.a.mini {
+				u.scroll = min(u.scroll, u.matchOffset)
+			}
 			for i := range u.rows {
 				u.rows[i].forceRefresh = refresh && u.rows[i].pending
 			}

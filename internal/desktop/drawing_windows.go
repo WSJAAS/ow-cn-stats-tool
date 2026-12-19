@@ -18,8 +18,8 @@ type palette struct {
 }
 
 var lightColors = palette{
-	rgb(0xf2f6fb), rgb(0xffffff), rgb(0xf0f4f9), rgb(0xdce5ef), rgb(0x172d49), rgb(0x596f88),
-	rgb(0x225bd7), rgb(0xe6efff), rgb(0x08795b), rgb(0xe1f6ed), rgb(0xc13d53), rgb(0xffecef), rgb(0xb27808)}
+	rgb(0xf2f6fb), rgb(0xffffff), rgb(0xf0f4f9), rgb(0xdce5ef), rgb(0x172d49), rgb(0x526982),
+	rgb(0x225bd7), rgb(0xe6efff), rgb(0x08795b), rgb(0xe1f6ed), rgb(0xb8374e), rgb(0xffecef), rgb(0x8b5900)}
 var darkColors = palette{
 	rgb(0x101926), rgb(0x192638), rgb(0x223348), rgb(0x31465d), rgb(0xe5eefc), rgb(0xa1b4cd),
 	rgb(0x8fb7ff), rgb(0x233f68), rgb(0x62e0b7), rgb(0x163e39), rgb(0xff93a2), rgb(0x482c3b), rgb(0xffcc63)}
@@ -119,7 +119,7 @@ func (c *canvas) box(x, y, w, h, radius int, fill colorRef) {
 	r := c.rect(x, y, w, h)
 	setBrushColor.Call(c.dc, uintptr(fill))
 	if radius <= 0 {
-		fillRect.Call(c.dc, ptr(&r), first(stockObject.Call(18)))
+		fillRect.Call(c.dc, uintptr(unsafe.Pointer(&r)), first(stockObject.Call(18)))
 	} else {
 		d := uintptr(c.px(2 * radius))
 		roundRect.Call(c.dc, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right)+1, uintptr(r.Bottom)+1, d, d)
@@ -135,7 +135,7 @@ func (c *canvas) font(size int) uintptr {
 		height = -height
 		weight = 700
 	}
-	h := first(gdi.NewProc("CreateFontW").Call(uintptr(-height), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, ptr(wide("Microsoft YaHei UI"))))
+	h := first(gdi.NewProc("CreateFontW").Call(uintptr(-height), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Microsoft YaHei UI")))))
 	c.fonts[key] = h
 	return h
 }
@@ -147,7 +147,7 @@ func (c *canvas) label(x, y, w, h, size int, ink colorRef, value string, align u
 	setTextColor.Call(c.dc, uintptr(ink))
 	r := c.rect(x, y, w, h)
 	value = strings.ReplaceAll(value, "\x00", "")
-	drawText.Call(c.dc, ptr(wide(value)), ^uintptr(0), ptr(&r), 0x8824|align) // NOPREFIX, SINGLELINE, VCENTER, END_ELLIPSIS
+	drawText.Call(c.dc, uintptr(unsafe.Pointer(wide(value))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x8824|align) // NOPREFIX, SINGLELINE, VCENTER, END_ELLIPSIS
 }
 func (c *canvas) text(x, y, w, h, size int, ink colorRef, value string) {
 	c.label(x, y, w, h, size, ink, value, 0)
@@ -194,9 +194,13 @@ func (c *canvas) button(id, label string, x, y, w, h int, style string, fn func(
 		ink, fill = c.c.muted, c.c.soft
 	} else if c.hit(id, "", x, y, w, h, fn) {
 		plain = false
-		ink, fill = rgb(0xffffff), rgb(0x174eba)
-		if style == "danger" {
-			fill = rgb(0xb82945)
+		switch style {
+		case "danger":
+			ink, fill = rgb(0xffffff), rgb(0xb82945)
+		case "primary", "active":
+			ink, fill = rgb(0xffffff), rgb(0x174eba)
+		default:
+			ink, fill = c.c.accent, c.c.tint
 		}
 	}
 	if !plain {
@@ -222,6 +226,7 @@ func (u *nativeUI) scrollbar(x, y, h, total, offset int) {
 	step := 1
 	switch {
 	case u.results && len(u.candidates) > 0 && total == len(u.candidates)*38:
+		id = "scroll-candidates"
 		pos = &u.firstCandidate
 		step = 38
 	case u.panel != "":
@@ -247,10 +252,10 @@ func (u *nativeUI) scrollbar(x, y, h, total, offset int) {
 func (u *nativeUI) paint() {
 	var ps paintStruct
 	hwnd := u.a.hwnd
-	screen := first(user.NewProc("BeginPaint").Call(hwnd, ptr(&ps)))
-	defer user.NewProc("EndPaint").Call(hwnd, ptr(&ps))
+	screen := first(user.NewProc("BeginPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps))))
+	defer func() { user.NewProc("EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps))) }()
 	var client Rect
-	user.NewProc("GetClientRect").Call(hwnd, ptr(&client))
+	user.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 	if client.Right < 1 || client.Bottom < 1 || screen == 0 {
 		return
 	}
@@ -299,6 +304,16 @@ func (u *nativeUI) paint() {
 	}
 	u.box(0, 0, w+2, h+2, 0, u.c.bg)
 	u.layout(w, h)
+	if u.tab != "" {
+		for _, t := range u.hits {
+			if t.id == u.tab && t.run != nil {
+				r := u.rect(t.x-1, t.y-1, t.w+2, t.h+2)
+				setBrushColor.Call(u.dc, uintptr(u.c.accent))
+				user.NewProc("FrameRect").Call(u.dc, uintptr(unsafe.Pointer(&r)), first(stockObject.Call(18)))
+				break
+			}
+		}
+	}
 	for id, e := range u.edits {
 		if !e.used {
 			procDestroy.Call(e.h)
@@ -337,5 +352,5 @@ type mouseTrack struct {
 func trackLeave(hwnd uintptr) {
 	t := mouseTrack{flags: 2, hwnd: hwnd}
 	t.size = uint32(unsafe.Sizeof(t))
-	user.NewProc("TrackMouseEvent").Call(ptr(&t))
+	user.NewProc("TrackMouseEvent").Call(uintptr(unsafe.Pointer(&t)))
 }

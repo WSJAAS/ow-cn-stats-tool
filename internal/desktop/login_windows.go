@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/jchv/go-webview2/webviewloader"
 	"ow-cn-stats-tool/internal/auth"
@@ -59,7 +60,7 @@ func (a *App) layoutLogin() {
 		return
 	}
 	var client Rect
-	user.NewProc("GetClientRect").Call(a.hwnd, ptr(&client))
+	user.NewProc("GetClientRect").Call(a.hwnd, uintptr(unsafe.Pointer(&client)))
 	dpi := dpiOf(a.hwnd)
 	w := min(scale(940, dpi), client.Right-2*scale(14, dpi))
 	h := min(scale(780, dpi), client.Bottom-2*scale(14, dpi))
@@ -96,7 +97,7 @@ func (a *App) openLogin() {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &loginWindow{view: &browserView{}, attempt: a.backend.BeginLogin(), data: path, ctx: ctx, cancel: cancel, started: time.Now()}
 	a.login = l
-	l.hwnd = first(user.NewProc("CreateWindowExW").Call(0, ptr(wide(a.class)), ptr(wide("网易大神 · ds.163.com")), 0x56000000, 0, 0, 1, 1, a.hwnd, 0, a.instance, 0))
+	l.hwnd = first(user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(a.class))), uintptr(unsafe.Pointer(wide("网易大神 · ds.163.com"))), 0x56000000, 0, 0, 1, 1, a.hwnd, 0, a.instance, 0))
 	a.layoutLogin()
 	if l.hwnd == 0 {
 		a.closeLogin()
@@ -325,13 +326,13 @@ func (v *browserView) create(hwnd uintptr, path string, done func(bool)) {
 			done(true)
 		})
 		defer created.release()
-		if int32(env.call(3, hwnd, ptr(created))) < 0 {
+		if int32(env.call(3, hwnd, uintptr(unsafe.Pointer(created)))) < 0 {
 			done(false)
 		}
 	})
 	defer loaded.release()
 	dir := wide(path)
-	res, err := webviewloader.CreateCoreWebView2EnvironmentWithOptions(nil, dir, 0, ptr(loaded))
+	res, err := webviewloader.CreateCoreWebView2EnvironmentWithOptions(nil, dir, 0, uintptr(unsafe.Pointer(loaded)))
 	runtime.KeepAlive(dir)
 	if err != nil || int32(res) < 0 {
 		done(false)

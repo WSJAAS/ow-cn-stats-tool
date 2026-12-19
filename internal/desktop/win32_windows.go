@@ -108,7 +108,6 @@ type monitorInfo struct {
 }
 type minMaxInfo struct{ Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack point }
 
-func ptr[T any](p *T) uintptr                     { return uintptr(unsafe.Pointer(p)) }
 func wide(s string) *uint16                       { return windows.StringToUTF16Ptr(strings.ReplaceAll(s, "\x00", "")) }
 func first(r uintptr, _ uintptr, _ error) uintptr { return r }
 func shown(h uintptr) bool                        { return h != 0 && first(procVisible.Call(h)) != 0 }
@@ -119,7 +118,7 @@ func dpiOf(h uintptr) int32 {
 	}
 	return int32(dpi)
 }
-func bounds(h uintptr) Rect { var r Rect; procGetRect.Call(h, ptr(&r)); return r }
+func bounds(h uintptr) Rect { var r Rect; procGetRect.Call(h, uintptr(unsafe.Pointer(&r))); return r }
 func relocate(h uintptr, r Rect, opts uintptr) {
 	if a := running; a != nil {
 		old := a.placing
@@ -131,15 +130,15 @@ func relocate(h uintptr, r Rect, opts uintptr) {
 func screenInfo(mon uintptr) monitorInfo {
 	var info monitorInfo
 	info.Size = uint32(unsafe.Sizeof(info))
-	if first(procMonitorInfo.Call(mon, ptr(&info))) == 0 {
+	if first(procMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&info)))) == 0 {
 		info.Work = Rect{0, 0, 1280, 720}
 	}
 	return info
 }
 func monitorFor(r Rect) (Rect, int32) {
-	mon := first(procMonitor.Call(ptr(&r), 2))
+	mon := first(procMonitor.Call(uintptr(unsafe.Pointer(&r)), 2))
 	var x, y uint32
-	procDpiMonitor.Call(mon, 0, ptr(&x), ptr(&y))
+	procDpiMonitor.Call(mon, 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)))
 	if x == 0 {
 		x = 96
 	}
@@ -184,7 +183,7 @@ func (a *App) registerClass() bool {
 	cursor := first(user.NewProc("LoadCursorW").Call(0, 32512))
 	wc := windowClass{Proc: nativeCallback, Instance: a.instance, Icon: a.icon, SmallIcon: newIcon(a.instance, 16), Cursor: cursor, Class: wide(a.class)}
 	wc.Size = uint32(unsafe.Sizeof(wc))
-	return first(user.NewProc("RegisterClassExW").Call(ptr(&wc))) != 0
+	return first(user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&wc)))) != 0
 }
 
 // Match the exposed pixels during a resize to the current theme.
@@ -218,7 +217,7 @@ func (a *App) applyFrame() {
 	if a.dark {
 		darkVal = 1
 	}
-	setAttr.Call(a.hwnd, dwmUseDarkMode, ptr(&darkVal), 4)
+	setAttr.Call(a.hwnd, dwmUseDarkMode, uintptr(unsafe.Pointer(&darkVal)), 4)
 	corner := uint32(dwmCornerRound)
 	border := uint32(0xefe4dc) // --edge light (#dce4ef)
 	if a.dark {
@@ -228,8 +227,8 @@ func (a *App) applyFrame() {
 		corner = dwmCornerDoNotRound
 		border = dwmColorNone
 	}
-	setAttr.Call(a.hwnd, dwmCornerPreference, ptr(&corner), 4)
-	setAttr.Call(a.hwnd, dwmBorderColor, ptr(&border), 4)
+	setAttr.Call(a.hwnd, dwmCornerPreference, uintptr(unsafe.Pointer(&corner)), 4)
+	setAttr.Call(a.hwnd, dwmBorderColor, uintptr(unsafe.Pointer(&border)), 4)
 }
 
 func (a *App) frameless() bool {
@@ -243,7 +242,7 @@ func (a *App) mainStyle() uintptr {
 	return styleMain
 }
 func (a *App) create(title string, r Rect) uintptr {
-	h := first(user.NewProc("CreateWindowExW").Call(0, ptr(wide(a.class)), ptr(wide(title)), a.mainStyle(),
+	h := first(user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(a.class))), uintptr(unsafe.Pointer(wide(title))), a.mainStyle(),
 		uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0, 0, a.instance, 0))
 	if h != 0 {
 		a.hwnd = h
@@ -252,7 +251,7 @@ func (a *App) create(title string, r Rect) uintptr {
 	return h
 }
 func alert(message string) {
-	user.NewProc("MessageBoxW").Call(0, ptr(wide(message)), ptr(wide(productTitle)), 0x10)
+	user.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(message))), uintptr(unsafe.Pointer(wide(productTitle))), 0x10)
 }
 func (a *App) applyStyle() {
 	h := a.hwnd

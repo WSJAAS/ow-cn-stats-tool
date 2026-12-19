@@ -8,11 +8,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unsafe"
 
 	"ow-cn-stats-tool/internal/api"
 	"ow-cn-stats-tool/internal/auth"
 	"ow-cn-stats-tool/internal/config"
 	"ow-cn-stats-tool/internal/diagnostics"
+	"ow-cn-stats-tool/internal/store"
 )
 
 // All fields, including the unsaved settings draft, belong to one open panel.
@@ -22,6 +24,7 @@ type panelState struct {
 	panelBusy, panelIssue          bool
 	panelMessage                   string
 	cancelManual                   context.CancelFunc
+	loginTarget                    *store.Player
 	draft                          config.Settings
 	notePlayerID                   string
 	logFilter, logSession, logPath string
@@ -37,12 +40,21 @@ func (u *nativeUI) cancelPanel() {
 }
 
 func (u *nativeUI) openSettings() {
+	if u.panel == "settings" {
+		return
+	}
+	next := u.a.prefs
+	if u.panel == "logs" {
+		next = u.draft
+	}
 	u.openPanel("settings")
-	u.draft = u.a.prefs
+	u.draft = next
 }
 
 func (u *nativeUI) openManual() {
+	target := u.loginTarget
 	u.openPanel("manual")
+	u.loginTarget = target
 	u.focus("role")
 }
 
@@ -56,7 +68,13 @@ func (u *nativeUI) openNote() {
 }
 
 func (u *nativeUI) openLogs() {
+	if u.panelBusy {
+		return
+	}
+	draft := u.draft
+	draft.MainKey, draft.MiniKey = u.value("keyMain"), u.value("keyMini")
 	u.openPanel("logs")
+	u.draft = draft
 	u.logFilter = "current"
 	u.readLogs(false)
 }
@@ -72,8 +90,7 @@ func (u *nativeUI) submitPanel() {
 	}
 	switch u.panel {
 	case "settings":
-		p := u.a.prefs
-		p.Theme, p.Scale, p.ExitOnClose = u.draft.Theme, u.draft.Scale, u.draft.ExitOnClose
+		p := u.draft
 		p.MainKey, p.MiniKey = strings.TrimSpace(u.value("keyMain")), strings.TrimSpace(u.value("keyMini"))
 		if err := p.Check(); err != nil {
 			u.panelFeedback(err.Error(), true)
@@ -82,7 +99,10 @@ func (u *nativeUI) submitPanel() {
 		id := u.panelID
 		u.panelBusy = true
 		u.panelFeedback("正在保存…", false)
-		u.savePrefs(p, func(err error) {
+		u.savePrefs(func(next *config.Settings) {
+			next.Theme, next.Scale, next.ExitOnClose = p.Theme, p.Scale, p.ExitOnClose
+			next.MainKey, next.MiniKey = p.MainKey, p.MiniKey
+		}, func(err error) {
 			if id != u.panelID {
 				return
 			}
@@ -183,6 +203,9 @@ func (u *nativeUI) drawPanel(w, h int) {
 		title, width, height = "账号与设置", 660, 448
 	case "manual":
 		title, width, height = "登录网易大神", 590, 400
+		if u.loginTarget != nil {
+			title = "登录后查询 " + u.loginTarget.Name
+		}
 	case "note":
 		title, width, height = "编辑备注", 484, 218
 	case "logs":
@@ -308,25 +331,28 @@ func (u *nativeUI) drawSettings(x, y, w, h int) {
 	u.settingChoice("selTheme", x, yy+25, col, &u.draft.Theme, []string{"system", "light", "dark"}, []string{"跟随系统", "浅色", "深色"})
 	u.settingChoice("selScale", second, yy+25, col, &u.draft.Scale, []string{"auto", "compact", "standard", "large"}, []string{"自动适配", "紧凑（小屏）", "标准（100%）", "舒适（高分屏）"})
 	yy += 64 + gap
-	u.text(x, yy, col, 22, -14, u.c.ink, "主窗显隐")
-	u.text(second, yy, col, 22, -14, u.c.ink, "小窗切换")
-	u.edit("keyMain", u.draft.MainKey, "Ctrl+Shift+O", x, yy+25, col, 32, false)
-	u.edit("keyMini", u.draft.MiniKey, "Ctrl+Shift+M", second, yy+25, col, 32, false)
+	u.text(x, yy, col, 22, -14, u.c.ink, "主窗热键")
+	u.text(second, yy, col, 22, -14, u.c.ink, "小窗热键")
+	u.edit("keyMain", u.draft.MainKey, "例如 Ctrl+Shift+O", x, yy+25, col, 32, false)
+	u.edit("keyMini", u.draft.MiniKey, "例如 Ctrl+Shift+M", second, yy+25, col, 32, false)
 	if issue := u.a.hotkeyIssue(); issue != "" {
 		u.text(x, yy+60, w, 22, 13, u.c.bad, issue)
 	} else {
-		u.text(x, yy+60, w, 22, 13, u.c.muted, "全局热键默认关闭。输入组合键并保存即可启用，留空可关闭。")
+		u.text(x, yy+60, w, 22, 13, u.c.muted, "热键在其他应用中也有效，留空即可关闭。")
 	}
 	yy += 86 + gap
-	label, style := "☐  点 × 直接退出，取消勾选则收到托盘", "soft"
-	if u.draft.ExitOnClose {
-		label, style = "☑  点 × 直接退出，取消勾选则收到托盘", "active"
+	u.text(x, yy, 112, 32, -14, u.c.ink, "关闭主窗时")
+	for i, label := range []string{"收到托盘", "退出程序"} {
+		style := "soft"
+		if (i == 1) == u.draft.ExitOnClose {
+			style = "active"
+		}
+		u.button([]string{"hideOnClose", "exitOnClose"}[i], label, x+116+100*i, yy, 96, 32, style, func() { u.draft.ExitOnClose = i == 1; u.redraw() })
 	}
-	u.button("exitOnClose", label, x, yy, 284, 32, style, func() { u.draft.ExitOnClose = !u.draft.ExitOnClose; u.redraw() })
 	yy += 40 + gap
 	u.button("logs", "诊断日志", x, yy, 100, 32, "soft", u.openLogs)
 	u.button("purge", "清空本地玩家记录", x+108, yy, 146, 32, "danger", u.purge)
-	u.button("exit", "退出程序", x+w-96, yy, 96, 32, "plain", u.a.quit)
+	u.button("exit", "立即退出", x+w-96, yy, 96, 32, "plain", u.a.quit)
 	u.box(x, y+h-43, w, 1, 0, u.c.edge)
 	u.panelSubmitButton(x, y+h-36, w, "saveSettings", "保存设置")
 }
@@ -548,7 +574,7 @@ func (u *nativeUI) drawLogs(x, y, w, h int) {
 		if u.copyText(summary) {
 			u.toast("已复制当前筛选中的最近 30 条以内记录")
 		} else {
-			user.NewProc("MessageBoxW").Call(u.a.hwnd, ptr(wide(summary)), ptr(wide("未能写入剪贴板 · 诊断摘要")), 0x40)
+			user.NewProc("MessageBoxW").Call(u.a.hwnd, uintptr(unsafe.Pointer(wide(summary))), uintptr(unsafe.Pointer(wide("未能写入剪贴板 · 诊断摘要"))), 0x40)
 		}
 	})
 	u.button("exportLogs", "导出 JSON", x+w-112, y+h-34, 112, 34, "primary", u.exportLogs)

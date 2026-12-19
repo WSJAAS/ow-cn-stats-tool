@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sync"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"ow-cn-stats-tool/internal/api"
@@ -84,7 +85,7 @@ func Launch(verify bool) {
 	}
 	if errors.Is(e, windows.ERROR_ALREADY_EXISTS) {
 		for i := 0; i < 30; i++ {
-			h := first(user.NewProc("FindWindowW").Call(ptr(wide(className)), ptr(wide(productTitle))))
+			h := first(user.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(wide(className))), uintptr(unsafe.Pointer(wide(productTitle)))))
 			if h != 0 {
 				procPost.Call(h, wmWake, 0, 0)
 				return
@@ -126,11 +127,11 @@ func (a *App) run(content windowContent, tr http.RoundTripper, observe func(stri
 	defer func() { running = nil }()
 	a.queue = make(chan func(), 64)
 	a.done = make(chan struct{})
-	a.taskbar = first(user.NewProc("RegisterWindowMessageW").Call(ptr(wide("TaskbarCreated"))))
+	a.taskbar = first(user.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(wide("TaskbarCreated")))))
 	if !a.registerClass() {
 		return errors.New("无法创建窗口类")
 	}
-	defer func() { user.NewProc("UnregisterClassW").Call(ptr(wide(a.class)), a.instance) }()
+	defer func() { user.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(wide(a.class))), a.instance) }()
 	db, issue, e := store.OpenDesktop(a.dir)
 	if issue != "" {
 		a.startupNotice = "本地索引不可用（" + issue + "），本次收藏和历史只在退出前有效。原文件未改动。"
@@ -179,17 +180,19 @@ func (a *App) run(content windowContent, tr http.RoundTripper, observe func(stri
 	if err := content.start(a); err != nil {
 		return err
 	}
+	// DispatchMessage may re-enter Go, where the goroutine stack can move.
+	// Keep the conversion in each syscall so the MSG stays at a stable address.
 	var msg winMessage
 	for {
-		r := first(procGetMessage.Call(ptr(&msg), 0, 0, 0))
+		r := first(procGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0))
 		if int32(r) <= 0 {
 			break
 		}
 		if ui, ok := a.main.(*nativeUI); ok && ui.key(&msg) {
 			continue
 		}
-		procTranslate.Call(ptr(&msg))
-		procDispatch.Call(ptr(&msg))
+		procTranslate.Call(uintptr(unsafe.Pointer(&msg)))
+		procDispatch.Call(uintptr(unsafe.Pointer(&msg)))
 	}
 	return nil
 }

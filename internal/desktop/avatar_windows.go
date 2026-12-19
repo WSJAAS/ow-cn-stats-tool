@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 )
 
 const (
@@ -163,7 +164,7 @@ func (c *canvas) paintAvatar(x, y, size int, bitmap *avatarBitmap) bool {
 	side := bitmap.side
 	header := avatarHeader{size: 40, width: int32(side), height: -int32(side), planes: 1, bits: 32}
 	lines := first(gdi.NewProc("StretchDIBits").Call(c.dc, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top),
-		0, 0, uintptr(side), uintptr(side), ptr(&bitmap.bgra[0]), ptr(&header), 0, 0x00cc0020))
+		0, 0, uintptr(side), uintptr(side), uintptr(unsafe.Pointer(&bitmap.bgra[0])), uintptr(unsafe.Pointer(&header)), 0, 0x00cc0020))
 	runtime.KeepAlive(bitmap)
 	return int32(lines) > 0
 }

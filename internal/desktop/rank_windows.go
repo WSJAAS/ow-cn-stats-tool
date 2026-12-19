@@ -1,6 +1,9 @@
 package desktop
 
-import "strings"
+import (
+	"strings"
+	"unsafe"
+)
 
 // Use the same tier colors as the original rank cards. Render the shield
 // directly in device pixels; there is no external image or font dependency.
@@ -29,7 +32,7 @@ func (c *canvas) emblem(x, y int, rank string) {
 			pts[i/2] = point{int32(c.px(x + coords[i])), int32(c.px(y + coords[i+1]))}
 		}
 		setBrushColor.Call(c.dc, uintptr(ink))
-		gdi.NewProc("Polygon").Call(c.dc, ptr(&pts[0]), uintptr(len(coords)/2))
+		gdi.NewProc("Polygon").Call(c.dc, uintptr(unsafe.Pointer(&pts[0])), uintptr(len(coords)/2))
 	}
 	white := rgb(0xffffff)
 	poly(fill, 18, 2, 33, 9, 30, 28, 18, 38, 6, 28, 3, 9)

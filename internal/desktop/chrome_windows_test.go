@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 	"time"
+	"unsafe"
 
 	"ow-cn-stats-tool/web"
 )
@@ -17,7 +18,7 @@ func TestFramelessAndType(t *testing.T) {
 			style := first(user.NewProc("GetWindowLongPtrW").Call(a.hwnd, ^uintptr(15)))
 			r := bounds(a.hwnd)
 			var c Rect
-			user.NewProc("GetClientRect").Call(a.hwnd, ptr(&c))
+			user.NewProc("GetClientRect").Call(a.hwnd, uintptr(unsafe.Pointer(&c)))
 			if style&0x00c00000 != 0 || r.Right-r.Left != c.Right || r.Bottom-r.Top != c.Bottom {
 				return fmt.Errorf("系统外框仍在，样式 %x，主窗 %+v 客户区 %+v", style, r, c)
 			}

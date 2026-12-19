@@ -23,12 +23,12 @@ func gesture(h uintptr, from, delta point, sample func()) error {
 	}
 	send := func(flags uint32) uintptr {
 		m := mouse{Flags: flags}
-		return first(user.NewProc("SendInput").Call(1, ptr(&m), unsafe.Sizeof(m)))
+		return first(user.NewProc("SendInput").Call(1, uintptr(unsafe.Pointer(&m)), unsafe.Sizeof(m)))
 	}
 	cursor := user.NewProc("SetCursorPos")
 	move := func(p point) { cursor.Call(uintptr(p.X), uintptr(p.Y)) }
 	var old point
-	user.NewProc("GetCursorPos").Call(ptr(&old))
+	user.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&old)))
 	if first(user.NewProc("GetAsyncKeyState").Call(1))&0x8000 != 0 {
 		return errors.New("鼠标正在使用")
 	}
@@ -153,7 +153,7 @@ func TestPhysicalResize(t *testing.T) {
 		var backing uintptr
 		if err := onUI(a, func() error {
 			work, _ := monitorFor(Rect{-2300, 10, -2200, 100})
-			backing = first(user.NewProc("CreateWindowExW").Call(0x08000080, ptr(wide("STATIC")), 0, 0x80000005, uintptr(work.Left+135), uintptr(work.Top+145), 1850, 1160, 0, 0, a.instance, 0))
+			backing = first(user.NewProc("CreateWindowExW").Call(0x08000080, uintptr(unsafe.Pointer(wide("STATIC"))), 0, 0x80000005, uintptr(work.Left+135), uintptr(work.Top+145), 1850, 1160, 0, 0, a.instance, 0))
 			if backing == 0 {
 				return errors.New("无法创建测试底板")
 			}
@@ -186,7 +186,7 @@ func TestPhysicalResize(t *testing.T) {
 				Hatch        uintptr
 			}
 			handle := first(user.NewProc("GetClassLongPtrW").Call(a.hwnd, ^uintptr(9)))
-			gdi.NewProc("GetObjectW").Call(handle, unsafe.Sizeof(brush), ptr(&brush))
+			gdi.NewProc("GetObjectW").Call(handle, unsafe.Sizeof(brush), uintptr(unsafe.Pointer(&brush)))
 			t.Logf("theme=%s brush=%06x", theme, brush.Color)
 			if theme == "dark" && brush.Color != 0x241710 || theme == "light" && brush.Color != 0xfbf6f3 {
 				return errors.New("窗口底色和页面主题不一致")

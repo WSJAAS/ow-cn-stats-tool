@@ -5,8 +5,10 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unsafe"
 
 	"ow-cn-stats-tool/internal/api"
+	"ow-cn-stats-tool/internal/config"
 	"ow-cn-stats-tool/internal/dashen"
 	"ow-cn-stats-tool/internal/store"
 )
@@ -24,46 +26,50 @@ func (u *nativeUI) layout(w, h int) {
 		u.drawMini(w, h)
 		u.drawCandidates(32, 39, w-124)
 	default:
-		const top = 62
+		const top = 58
 		narrow := w < 890
+		hasLibrary := u.signedIn || len(u.lib.Favorites)+len(u.lib.History) > 0
 		rail := 0
-		if !narrow && !u.a.prefs.Collapsed {
+		if hasLibrary && !narrow && !u.a.prefs.Collapsed {
 			rail = min(240, w/5)
 		}
 		u.railWidth = rail
 		pad := min(24, max(12, (w-rail-640)/4))
 		width := min(1160, w-rail-pad*2)
 		x := rail + (w-rail-width)/2
-		done := u.clip(rail, top, w-rail, h-top)
-		y := top + 16 - u.scroll
+		// Keep failures and their original action visible even at the end of a list.
+		bodyTop := top
 		if u.reportError != "" || u.sessionNotice != "" {
-			message, action := u.reportError, u.retry
+			message, action, label := u.reportError, u.retry, "重试"
 			if message == "" {
-				message, action = u.sessionNotice, u.openScan
+				message, action, label = u.sessionNotice, u.openScan, "登录"
 			}
-			u.box(x, y, width, 44, 8, u.c.badBg)
-			u.text(x+14, y, width-100, 44, 14, u.c.bad, message)
-			u.button("retry", "重试", x+width-76, y+6, 68, 32, "danger", action)
-			y += 56
+			u.box(rail, top, w-rail, 44, 0, u.c.badBg)
+			u.text(x, top, width-84, 44, 14, u.c.bad, message)
+			u.hit("statusError", message, x, top, width-84, 44, nil)
+			u.button("retry", label, x+width-72, top+6, 72, 32, "soft", action)
+			bodyTop += 44
 		}
+		done := u.clip(rail, bodyTop, w-rail, h-bodyTop)
+		y := bodyTop + 12 - u.scroll
 		if u.profile != nil {
 			y = u.drawProfile(x, y, width)
 			y = u.drawMatches(x, y, width)
 		} else {
-			y = u.drawWelcome(x, y, width, h-top-32)
+			y = u.drawWelcome(x, y, width, h-bodyTop-24)
 		}
 		done()
-		total := y + u.scroll + 16 - top
-		u.maxScroll = max(0, total-h+top)
+		total := y + u.scroll + 8 - bodyTop
+		u.maxScroll = max(0, total-h+bodyTop)
 		if u.scroll > u.maxScroll {
 			u.scroll = u.maxScroll
 			u.redraw()
 		}
-		u.scrollbar(w-7, top+2, h-top-4, total, u.scroll)
+		u.scrollbar(w-7, bodyTop+2, h-bodyTop-4, total, u.scroll)
 		if rail > 0 {
 			u.drawRail(rail, top, h-top)
 		}
-		if !narrow {
+		if !narrow || !hasLibrary {
 			u.drawer = false
 		}
 		if u.drawer {
@@ -74,35 +80,39 @@ func (u *nativeUI) layout(w, h int) {
 		}
 		u.box(0, 0, w, top, 0, u.c.surface)
 		u.box(0, top-1, w, 1, 0, u.c.edge)
-		u.button("collapse", "☰", 12, 14, 34, 34, "plain", func() {
-			if narrow {
-				u.drawer = !u.drawer
-				u.redraw()
-				return
-			}
-			p := u.a.prefs
-			p.Collapsed = !p.Collapsed
-			u.savePrefs(p, nil)
-		})
-		u.logo(53, 15, 32)
-		u.text(93, 0, 100, top, -18, u.c.ink, productTitle)
-		start := max(184, rail+pad)
+		brand := 18
+		if hasLibrary {
+			brand = 53
+			u.button("collapse", "☰", 12, 12, 34, 34, "plain", func() {
+				if narrow {
+					u.drawer = !u.drawer
+					u.redraw()
+					return
+				}
+				u.savePrefs(func(p *config.Settings) { p.Collapsed = !p.Collapsed }, nil)
+			})
+		}
+		u.logo(brand, 13, 32)
+		u.text(brand+40, 0, 92, top, -18, u.c.ink, productTitle)
+		start := max(brand+132, rail+pad)
 		end := min(w-300, start+630)
 		hint := "战网名#编号"
 		if end-start > 302 {
 			hint = "战网名#编号，或本地昵称、备注"
 		}
-		if end-start > 398 {
-			hint += "    Ctrl+K"
+
+		u.edit("query", "", hint, start, 11, end-start-65, 36, false)
+		searchStyle := "active"
+		if u.signedIn || u.query != "" {
+			searchStyle = "primary"
 		}
-		u.edit("query", "", hint, start, 13, end-start-65, 36, false)
-		u.button("search", "查询", end-59, 13, 59, 36, "primary", func() { u.lookup(true) })
+		u.button("search", "查询", end-59, 11, 59, 36, searchStyle, func() { u.focusQuery() })
 		button := func(i int, id, label string, active bool, fn func()) {
 			style := "plain"
 			if active {
 				style = "active"
 			}
-			u.button(id, label, w-282+i*68, 14, 64, 34, style, fn)
+			u.button(id, label, w-282+i*68, 12, 64, 34, style, fn)
 		}
 		button(0, "mini", "小窗", false, func() { u.a.show(true) })
 		pin := "置顶"
@@ -150,7 +160,7 @@ func (u *nativeUI) drawRail(w, y, h int) {
 		u.text(12, top, w-24, 28, 12, u.c.bad, "临时模式 · 记录仅本次有效")
 		top += 30
 	}
-	bottom := y + h - 58
+	bottom := y + h - 12
 	done := u.clip(0, top, w, bottom-top)
 	yy := top - u.railScroll
 	for group, items := range [][]store.Player{u.lib.Favorites, u.lib.History} {
@@ -174,7 +184,7 @@ func (u *nativeUI) drawRail(w, y, h int) {
 				width -= 30
 			}
 			active := u.profile != nil && u.profile.Player.ID == p.ID
-			if u.hit(fmt.Sprintf("player-%d-%s", group, p.ID), p.Name, 10, yy, width+14, rh, func() { u.drawer = false; u.choose(p) }) || active {
+			if u.hit(fmt.Sprintf("player-%d-%s", group, p.ID), p.Name, 10, yy, width+14, rh, func() { u.drawer = false; u.loadPlayer(api.Input{ID: p.ID, Name: p.Name}, false, false) }) || active {
 				u.box(10, yy, w-20, rh, 7, u.c.tint)
 			}
 			u.text(18, yy+4, width, 29, 14, u.c.ink, p.Name)
@@ -195,49 +205,46 @@ func (u *nativeUI) drawRail(w, y, h int) {
 		u.redraw()
 	}
 	u.scrollbar(w-6, top, bottom-top, u.railMax+bottom-top, u.railScroll)
-	u.button("settingsBottom", "账号与设置", 12, bottom+8, w-24, 36, "soft", u.openSettings)
+
 }
 
 func (u *nativeUI) drawWelcome(x, y, w, available int) int {
-	width := min(w, 880)
+	// Focus the empty state on the next action. The search field remains
+	// available so a pre-login search can continue after authentication.
+	width := min(w, 680)
+	height := min(346, max(282, available-32))
 	x += (w - width) / 2
-	w = width
-	height := max(214, min(300, available*49/100))
-	u.box(x, y, w, height, 15, u.c.surface)
-	u.box(x+24, y+22, 130, 28, 14, u.c.tint)
-	u.center(x+24, y+22, 130, 28, -13, u.c.accent, "守望先锋  ·  国服")
-	title, body := "登录网易大神", "使用已绑定战网的大神账号，查看段位、近期对局和双方数据。"
+	y += max(0, (available-height)/3)
+	u.box(x, y, width, height, 16, u.c.surface)
+	left := x + 32
+	u.drawProductIcon(left, y+30, 56)
+	u.text(left+72, y+30, width-140, 22, 13, u.c.muted, "守望先锋  /  国服战绩")
+	title, body := "登录网易大神", "使用已绑定战网角色的大神账号，查看赛季段位、近期对局和双方记分板。"
 	if u.signedIn {
-		title, body = "查找玩家战绩", "输入完整战网名，查看赛季段位、常用英雄和近期对局。"
+		title, body = "查找玩家战绩", "输入战网名，或在上方搜索框粘贴含有玩家编号的聊天记录。"
 	}
 	if u.profileBusy {
 		title = "正在读取战绩…"
 	}
-	cy := y + height/2
-	u.text(x+26, cy-36, w-150, 42, -28, u.c.ink, title)
-	u.text(x+26, cy+6, w-180, 28, 14, u.c.muted, body)
+	u.text(left+72, y+52, width-140, 36, -24, u.c.ink, title)
+	u.text(left, y+100, width-64, 28, 15, u.c.ink, body)
 	if u.signedIn {
-		u.button("focus", "查询玩家", x+26, y+height-54, 118, 36, "primary", func() { u.focus("query") })
+		u.button("focus", "查询玩家", left, y+144, 130, 38, "primary", func() { u.focus("query") })
 	} else if supportsScan {
-		u.button("login", "扫码登录", x+26, y+height-54, 118, 36, "primary", u.openScan)
-		u.button("manual", "手动凭据", x+154, y+height-54, 110, 36, "soft", u.openManual)
+		u.button("login", "扫码登录", left, y+144, 126, 38, "primary", u.openScan)
+		u.button("manual", "手动凭据", left+136, y+144, 112, 38, "soft", u.openManual)
 	} else {
-		u.button("manual", "手动登录", x+26, y+height-54, 118, 36, "primary", u.openManual)
+		u.button("manual", "手动登录", left, y+144, 126, 38, "primary", u.openManual)
 	}
-	size := min(132, height/2)
-	u.box(x+w-size-58, cy-size/2-14, size+28, size+28, (size+28)/2, u.c.tint)
-	u.drawProductIcon(x+w-size-44, cy-size/2, size)
-	y += height + 16
-	for i, item := range [][3]string{{"按战网名查人", "粘贴含编号的聊天文本，支持全角 ＃。", "示例玩家#1234"}, {"找回同局玩家", "输入昵称、数字 ID 或备注。", "仅匹配本机见过的玩家"}} {
-		cw := (w - 14) / 2
-		xx := x + i*(cw+14)
-		u.box(xx, y, cw, 123, 12, u.c.surface)
-		u.text(xx+20, y+16, cw-40, 28, -16, u.c.ink, item[0])
-		u.text(xx+20, y+47, cw-40, 26, 14, u.c.muted, item[1])
-		u.text(xx+20, y+78, cw-40, 24, 13, u.c.accent, item[2])
+	u.box(left, y+202, width-64, 1, 0, u.c.edge)
+	u.text(left, y+215, 94, 26, -13, u.c.muted, "按战网名")
+	u.text(left+100, y+215, width-166, 26, 14, u.c.ink, "例如  示例玩家#1234，支持全角 ＃ 和多个名字")
+	u.text(left, y+247, 94, 26, -13, u.c.muted, "查本机记录")
+	u.text(left+100, y+247, width-166, 26, 14, u.c.ink, "输入昵称、数字 ID 或备注，找回同局玩家")
+	if height >= 314 {
+		u.text(left, y+height-48, width-64, 26, 13, u.c.muted, "战绩凭据由当前 Windows 用户加密保存。")
 	}
-	u.center(x, y+139, w, 28, 13, u.c.muted, "战绩凭据由当前 Windows 用户加密保存")
-	return y + 167
+	return y + height
 }
 
 var roleNames = [3]string{"重装", "输出", "支援"}
@@ -274,8 +281,8 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 		}
 		y += 44
 	}
-	u.drawAvatar(x, y+4, 52)
-	u.text(x+66, y, w-332, 30, -21, u.c.ink, p.Name)
+	u.drawAvatar(x, y, 46)
+	u.text(x+58, y, w-326, 26, -20, u.c.ink, p.Name)
 	meta := []string{}
 	if p.Note != "" {
 		meta = append(meta, p.Note)
@@ -289,51 +296,49 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 	if profile.Hours != "" {
 		meta = append(meta, profile.Hours+" 小时")
 	}
-	u.text(x+66, y+31, w-320, 23, 13, u.c.muted, strings.Join(meta, "  ·  "))
-	u.hit("profileName", p.Name+"\n"+strings.Join(meta, "  ·  "), x+66, y, w-332, 54, nil)
+	u.text(x+58, y+26, w-318, 21, 13, u.c.muted, strings.Join(meta, "  ·  "))
+	u.hit("profileName", p.Name+"\n"+strings.Join(meta, "  ·  "), x+58, y, w-326, 48, nil)
 	fav, style := "☆ 收藏", "soft"
 	if p.Favorite {
 		fav, style = "★ 已收藏", "active"
 	}
-	u.button("favorite", fav, x+w-256, y+12, 78, 32, style, u.favorite)
-	u.button("note", "备注", x+w-172, y+12, 52, 32, "soft", u.openNote)
-	u.button("copy", "复制", x+w-114, y+12, 52, 32, "soft", u.copySummary)
-	u.button("refresh", "刷新", x+w-56, y+12, 56, 32, "active", u.refresh)
-	y += 70
+	u.button("favorite", fav, x+w-256, y+7, 78, 32, style, u.favorite)
+	u.button("note", "备注", x+w-172, y+7, 52, 32, "soft", u.openNote)
+	u.button("copy", "复制", x+w-114, y+7, 52, 32, "soft", u.copySummary)
+	refreshLabel := "刷新"
+	if u.profileBusy {
+		refreshLabel = "读取中"
+	}
+	u.button("refresh", refreshLabel, x+w-56, y+7, 56, 32, "active", u.refresh)
+	y += 58
 	if profile.Warning != "" {
 		u.text(x, y, w, 30, 13, u.c.bad, profile.Warning)
 		y += 34
 	}
-	u.box(x, y, w, 224, 12, u.c.surface)
-	u.text(x+16, y, w-270, 45, -17, u.c.ink, "本赛季竞技")
-	overall := "职责预选"
+	height := 132
+	if len(profile.Heroes) > 0 {
+		height += 40
+	}
+	u.box(x, y, w, height, 12, u.c.surface)
+	u.text(x+16, y, w-270, 38, -16, u.c.ink, "本赛季竞技")
 	if profile.Games != "" {
-		overall = fmtInt(profile.Games) + " 场　胜率 " + fmtPct(profile.Win)
+		u.right(x+w-280, y, 264, 38, 14, u.c.muted, fmtInt(profile.Games)+" 场　胜率 "+fmtPct(profile.Win))
 	}
-	u.right(x+w-260, y, 244, 45, 14, u.c.muted, overall)
-	cw := (w - 52) / 3
-	roles := rolesOf(profile)
-	main := -1
-	best := 0.0
-	for i, r := range roles {
-		if g := statNumber(r.Games); g > best {
-			best, main = g, i
+	cw := (w - 32) / 3
+	for i, r := range rolesOf(profile) {
+		xx := x + 16 + i*cw
+		if i > 0 {
+			u.box(xx, y+42, 1, 69, 0, u.c.edge)
+			xx += 12
 		}
-	}
-	for i, r := range roles {
-		xx := x + 16 + i*(cw+10)
-		bg := u.c.soft
-		if main == i {
-			bg = u.c.tint
-		}
-		u.box(xx, y+45, cw, 118, 9, bg)
-		u.text(xx+12, y+51, 70, 24, -14, u.c.accent, roleNames[i])
+		u.emblem(xx, y+41, r.Current)
+		u.text(xx+43, y+38, 41, 24, 13, u.c.muted, roleNames[i])
+		u.text(xx+82, y+36, cw-98, 28, -17, u.c.ink, r.Current)
+		peak := "最高 " + dash(r.Peak)
 		if r.Games != "" {
-			u.right(xx+70, y+51, cw-82, 24, 12, u.c.muted, fmtInt(r.Games)+" 场")
+			peak += "  ·  " + fmtInt(r.Games) + " 场"
 		}
-		u.emblem(xx+9, y+73, r.Current)
-		u.text(xx+53, y+69, cw-60, 27, -18, u.c.ink, r.Current)
-		u.text(xx+53, y+95, cw-60, 20, 12, u.c.muted, "最高 "+dash(r.Peak))
+		u.text(xx+43, y+62, cw-56, 21, 12, u.c.muted, peak)
 		win := statNumber(r.Win)
 		ink := u.c.accent
 		if win >= 55 {
@@ -341,26 +346,25 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 		} else if win <= 45 {
 			ink = u.c.bad
 		}
-		u.text(xx+12, y+113, cw/2, 26, 13, ink, "胜率 "+fmtPct(r.Win))
-		u.right(xx+cw/2, y+113, cw/2-12, 26, 13, u.c.ink, "KDA "+dash(r.KDA))
+		u.text(xx+4, y+86, cw/2, 23, 13, ink, "胜率 "+fmtPct(r.Win))
+		u.right(xx+cw/2, y+86, cw/2-20, 23, 13, u.c.ink, "KDA "+dash(r.KDA))
 		if !math.IsNaN(win) {
-			u.box(xx+12, y+146, cw-24, 4, 2, u.c.edge)
-			u.box(xx+12, y+146, int(math.Round(float64(cw-24)*min(100, max(0, win))/100)), 4, 2, ink)
+			u.box(xx+4, y+114, cw-24, 3, 1, u.c.edge)
+			u.box(xx+4, y+114, int(math.Round(float64(cw-24)*min(100, max(0, win))/100)), 3, 1, ink)
 		}
 	}
-	u.text(x+16, y+170, 74, 48, 13, u.c.muted, "常用英雄")
-	if len(profile.Heroes) == 0 {
-		u.text(x+90, y+170, w-120, 48, 13, u.c.muted, "暂无英雄数据")
+	if len(profile.Heroes) > 0 {
+		u.text(x+16, y+124, 62, 42, 12, u.c.muted, "常用英雄")
+		col := (w - 90) / len(profile.Heroes)
+		for i, hero := range profile.Heroes {
+			xx := x + 80 + i*col
+			text := fmtInt(hero.Games) + " 场 · " + fmtPct(hero.Win)
+			u.text(xx, y+124, col-4, 21, -13, u.c.ink, dash(hero.Name))
+			u.text(xx, y+145, col-4, 19, 12, u.c.muted, text)
+			u.hit("hero-"+strconv.Itoa(i), hero.Name+" · "+text, xx, y+124, col, 40, nil)
+		}
 	}
-	for i, hero := range profile.Heroes {
-		col := (w - 102) / max(1, len(profile.Heroes))
-		xx := x + 90 + i*col
-		u.text(xx, y+171, col-6, 22, -13, u.c.ink, dash(hero.Name))
-		text := fmtInt(hero.Games) + " 场 · " + fmtPct(hero.Win)
-		u.text(xx, y+193, col-4, 22, 12, u.c.muted, text)
-		u.hit("hero-"+strconv.Itoa(i), hero.Name+" · "+text, xx, y+170, col, 44, nil)
-	}
-	return y + 238
+	return y + height + 12
 }
 func (u *nativeUI) refresh() {
 	if u.profile != nil {
@@ -380,7 +384,7 @@ func (u *nativeUI) copySummary() {
 	if u.copyText(s) {
 		u.toast("已复制战绩摘要")
 	} else {
-		user.NewProc("MessageBoxW").Call(u.a.hwnd, ptr(wide(s)), ptr(wide("战绩摘要")), 0)
+		user.NewProc("MessageBoxW").Call(u.a.hwnd, uintptr(unsafe.Pointer(wide(s))), uintptr(unsafe.Pointer(wide("战绩摘要"))), 0)
 	}
 }
 
@@ -389,14 +393,19 @@ func (u *nativeUI) drawCandidates(x, y, w int) {
 	if !u.results {
 		return
 	}
-	u.hits = slicesForSearch(u.hits)
+
 	count := min(len(u.candidates), u.visibleCandidates())
 	u.firstCandidate = min(u.firstCandidate, len(u.candidates)-count)
 	height := max(1, count)*38 + 10
+	u.hit("candidate-area", "", x, y, w, height, nil)
 	u.box(x, y, w, height, 10, u.c.edge)
 	u.box(x+1, y+1, w-2, height-2, 9, u.c.surface)
 	if count == 0 {
-		u.center(x, y, w, height, 13, u.c.muted, "本机没有匹配的玩家")
+		msg := "本机未找到，请输入战网名#编号"
+		if w < 226 {
+			msg = "未找到，请补全 #编号"
+		}
+		u.center(x, y, w, height, 13, u.c.muted, msg)
 	}
 	for i := 0; i < count; i++ {
 		index := u.firstCandidate + i
@@ -412,14 +421,6 @@ func (u *nativeUI) drawCandidates(x, y, w int) {
 		u.text(x+12, yy, w-24, 38, 14, u.c.ink, label)
 	}
 	u.scrollbar(x+w-6, y+5, count*38, len(u.candidates)*38, u.firstCandidate*38)
-}
-func slicesForSearch(hits []target) []target {
-	for _, t := range hits {
-		if t.id == "search" {
-			return []target{t}
-		}
-	}
-	return nil
 }
 func (u *nativeUI) quick() {
 	var labels []string
@@ -437,5 +438,5 @@ func (u *nativeUI) quick() {
 		u.toast("还没有收藏或查询记录")
 		return
 	}
-	u.popup(labels, func(i int) { u.choose(players[i]) })
+	u.popup(labels, func(i int) { p := players[i]; u.loadPlayer(api.Input{ID: p.ID, Name: p.Name}, false, false) })
 }

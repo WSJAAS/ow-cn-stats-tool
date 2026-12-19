@@ -40,11 +40,11 @@ func (a *App) trayIcon(remove bool) {
 	if remove {
 		op = 2
 	}
-	a.tray = first(shell.NewProc("Shell_NotifyIconW").Call(op, ptr(&n))) != 0 && !remove
+	a.tray = first(shell.NewProc("Shell_NotifyIconW").Call(op, uintptr(unsafe.Pointer(&n)))) != 0 && !remove
 }
 func (a *App) menu() {
 	var pt point
-	user.NewProc("GetCursorPos").Call(ptr(&pt))
+	user.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&pt)))
 	handle := first(user.NewProc("CreatePopupMenu").Call())
 	if handle == 0 {
 		return
@@ -56,7 +56,7 @@ func (a *App) menu() {
 			add.Call(handle, 0x800, 0, 0)
 			continue
 		}
-		add.Call(handle, 0, uintptr(i+1), ptr(wide(title)))
+		add.Call(handle, 0, uintptr(i+1), uintptr(unsafe.Pointer(wide(title))))
 	}
 	procForeground.Call(a.hwnd)
 	id := first(user.NewProc("TrackPopupMenu").Call(handle, 0x102, uintptr(pt.X), uintptr(pt.Y), 0, a.hwnd, 0))

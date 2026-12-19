@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"ow-cn-stats-tool/internal/config"
 )
@@ -30,7 +32,7 @@ func nativeShot(u *nativeUI, name string) error {
 	h := u.a.hwnd
 	user.NewProc("RedrawWindow").Call(h, 0, 0, 0x185)
 	var r Rect
-	user.NewProc("GetClientRect").Call(h, ptr(&r))
+	user.NewProc("GetClientRect").Call(h, uintptr(unsafe.Pointer(&r)))
 	dc := first(user.NewProc("GetDC").Call(h))
 	defer user.NewProc("ReleaseDC").Call(h, dc)
 	mem := first(gdi.NewProc("CreateCompatibleDC").Call(dc))
@@ -42,7 +44,7 @@ func nativeShot(u *nativeUI, name string) error {
 	selectObject.Call(mem, old)
 	out := image.NewRGBA(image.Rect(0, 0, int(r.Right), int(r.Bottom)))
 	header := avatarHeader{size: 40, width: r.Right, height: -r.Bottom, planes: 1, bits: 32}
-	if first(gdi.NewProc("GetDIBits").Call(mem, bmp, 0, uintptr(r.Bottom), ptr(&out.Pix[0]), ptr(&header), 0)) == 0 {
+	if first(gdi.NewProc("GetDIBits").Call(mem, bmp, 0, uintptr(r.Bottom), uintptr(unsafe.Pointer(&out.Pix[0])), uintptr(unsafe.Pointer(&header)), 0)) != uintptr(r.Bottom) {
 		return errors.New("GetDIBits")
 	}
 	for i := 0; i < len(out.Pix); i += 4 {
@@ -139,6 +141,20 @@ func TestWin32Workflow(t *testing.T) {
 		}); e != nil {
 			return e
 		}
+		if e := onUI(a, func() error {
+			count := 0
+			for _, t := range u.hits {
+				if strings.HasPrefix(t.id, "detail-") && t.h == 49 {
+					count++
+				}
+			}
+			if u.area.h >= 671 && count < 5 {
+				return fmt.Errorf("only %d complete matches visible", count)
+			}
+			return nil
+		}); e != nil {
+			return e
+		}
 		if e := shot("profile"); e != nil {
 			return e
 		}
@@ -200,6 +216,14 @@ func TestWin32Workflow(t *testing.T) {
 		if e := click("sort-team-finalHit"); e != nil {
 			return e
 		}
+		if e := onUI(a, func() error {
+			if u.area.h >= 671 && u.area.w >= 900 && u.maxScroll != 0 {
+				return errors.New("5v5 scoreboard does not fit the default window")
+			}
+			return nil
+		}); e != nil {
+			return e
+		}
 		if e := shot("score"); e != nil {
 			return e
 		}
@@ -218,6 +242,12 @@ func TestWin32Workflow(t *testing.T) {
 			return e
 		}
 		if e := click("scoreClose"); e != nil {
+			return e
+		}
+		if e := click("clearMatchFilter"); e != nil {
+			return e
+		}
+		if e := nativeWait(a, "both filters cleared", func(ui *nativeUI) bool { return ui.hero == "" && ui.result == "" }); e != nil {
 			return e
 		}
 		if e := click("mini"); e != nil {

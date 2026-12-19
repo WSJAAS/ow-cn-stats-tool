@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"ow-cn-stats-tool/web"
@@ -34,11 +35,13 @@ func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "searchBnetAccount":
 		var search map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&search)
+		tok := "me"
 		if search["name"] == "海上来风#8282" {
+			tok = "peer"
 			id = "45678"
 			name = "海上来风#8282"
 		}
-		value = map[string]any{"bnetId": id, "name": name, "customerToken": "me"}
+		value = map[string]any{"bnetId": id, "name": name, "customerToken": tok}
 	case "queryCard":
 		value = map[string]any{"bnetId": id, "name": name, "title": "时空旅人", "gameTime": "629.7", "level": 32}
 		if r.URL.Path == "/v1/a19ld5tool/queryCard" {
@@ -152,7 +155,7 @@ func screenshot(a *App, name string) error {
 				return
 			}
 			var size uint64
-			stream.call(5, 0, 2, ptr(&size))
+			stream.call(5, 0, 2, uintptr(unsafe.Pointer(&size)))
 			if size == 0 || size > 30<<20 {
 				ch <- fmt.Errorf("截图长度错误 %d", size)
 				return
@@ -160,11 +163,11 @@ func screenshot(a *App, name string) error {
 			stream.call(5, 0, 0, 0)
 			data := make([]byte, size)
 			var got uint32
-			stream.call(3, ptr(&data[0]), uintptr(size), ptr(&got))
+			stream.call(3, uintptr(unsafe.Pointer(&data[0])), uintptr(size), uintptr(unsafe.Pointer(&got)))
 			ch <- os.WriteFile(filepath.Join(dir, name+".png"), data[:got], 0600)
 		})
 		defer handler.release()
-		if view.call(30, 0, ptr(stream), ptr(handler)) != 0 {
+		if view.call(30, 0, uintptr(unsafe.Pointer(stream)), uintptr(unsafe.Pointer(handler))) != 0 {
 			return errors.New("无法请求截图")
 		}
 		return nil
@@ -456,7 +459,7 @@ func TestDisplaysAndControls(t *testing.T) {
 			a.prefs.Opacity = 70
 			a.applyTop()
 			var alpha byte
-			v := first(user.NewProc("GetLayeredWindowAttributes").Call(a.hwnd, 0, ptr(&alpha), 0))
+			v := first(user.NewProc("GetLayeredWindowAttributes").Call(a.hwnd, 0, uintptr(unsafe.Pointer(&alpha)), 0))
 			style := first(user.NewProc("GetWindowLongPtrW").Call(a.hwnd, ^uintptr(19)))
 			t.Log("小窗", bounds(a.hwnd), "DPI", dpiOf(a.hwnd), "Alpha", alpha)
 			if v == 0 || alpha != 179 || style&8 == 0 {
@@ -603,7 +606,7 @@ func paintedFraction(h uintptr) float64 {
 	dst := first(gdi.NewProc("CreateCompatibleDC").Call(dc))
 	defer gdi.NewProc("DeleteDC").Call(dst)
 	var r Rect
-	user.NewProc("GetClientRect").Call(h, ptr(&r))
+	user.NewProc("GetClientRect").Call(h, uintptr(unsafe.Pointer(&r)))
 	bmp := first(gdi.NewProc("CreateCompatibleBitmap").Call(dc, uintptr(r.Right), uintptr(r.Bottom)))
 	defer gdi.NewProc("DeleteObject").Call(bmp)
 	old := first(gdi.NewProc("SelectObject").Call(dst, bmp))

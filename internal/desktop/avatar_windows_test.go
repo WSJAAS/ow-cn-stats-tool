@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"runtime"
 	"testing"
+	"unsafe"
 )
 
 type avatarTransport func(*http.Request) *http.Response
@@ -103,7 +104,7 @@ func TestAvatarGDI(t *testing.T) {
 	defer gdi.NewProc("DeleteDC").Call(dc)
 	header := avatarHeader{size: 40, width: 40, height: -40, planes: 1, bits: 32}
 	var bits uintptr
-	bmp := first(gdi.NewProc("CreateDIBSection").Call(dc, ptr(&header), 0, ptr(&bits), 0, 0))
+	bmp := first(gdi.NewProc("CreateDIBSection").Call(dc, uintptr(unsafe.Pointer(&header)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0))
 	if bmp == 0 {
 		t.Fatal("CreateDIBSection failed")
 	}

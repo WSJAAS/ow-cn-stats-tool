@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"ow-cn-stats-tool/internal/api"
 	"ow-cn-stats-tool/internal/dashen"
@@ -162,7 +163,7 @@ func summarize(rows []dashen.Match) matchSummary {
 			return n
 		}
 		// The previous hero picker used localeCompare(..., "zh-CN").
-		if order := first(compareNames.Call(ptr(wide("zh-CN")), 0, ptr(wide(a)), ^uintptr(0), ptr(wide(b)), ^uintptr(0), 0, 0, 0)); order != 0 {
+		if order := first(compareNames.Call(uintptr(unsafe.Pointer(wide("zh-CN"))), 0, uintptr(unsafe.Pointer(wide(a))), ^uintptr(0), uintptr(unsafe.Pointer(wide(b))), ^uintptr(0), 0, 0, 0)); order != 0 {
 			return int(order) - 2
 		}
 		return strings.Compare(a, b)
@@ -338,74 +339,93 @@ func (u *nativeUI) resultPill(x, y int, result string) {
 }
 
 func (u *nativeUI) drawMatches(x, y, w int) int {
-	const rowH = 56
+	const rowH = 49
 	indices := matchIndices(u.rows, u.result, u.hero)
-	top, body, footer := 52, 68, 8
+	top, body, footer := 44, 68, 8
 	if len(u.rows) > 0 {
-		top += 44
-		if w < 600 {
-			top += 36
-		}
+		top += 36
 	}
 	if len(indices) > 0 {
-		body = 32 + len(indices)*rowH
+		body = 30 + len(indices)*rowH
 	}
 	paging := len(u.rows) > 0 || u.page > 1
 	if paging {
-		footer = 56
+		footer = 46
 	}
-	u.box(x, y, w, top+body+footer, 10, u.c.surface)
-	u.text(x+16, y, 130, 52, -17, u.c.ink, "近期对局")
+	u.matchOffset = max(0, y+u.scroll-u.area.y)
+	// Only the rows scroll behind the pinned filters and column labels. Use
+	// the same clipping rectangle for drawing and pointer targets.
+	head := max(y, u.area.y)
+	u.box(x, head, w, y+top+body+footer-head, 10, u.c.surface)
+	title := "近期对局"
+	if u.scroll >= 58 && u.profile != nil {
+		title = u.profile.Player.Name
+	}
+	u.text(x+14, head, w-424, 44, -16, u.c.ink, title)
+	status := ""
 	if u.listBusy {
-		u.right(x+w-248, y, 100, 52, 13, u.c.muted, "正在更新…")
-	}
-	modeName := "竞技"
-	for i, mode := range []string{"sport", "leisure"} {
-		label, style := []string{"竞技", "休闲"}[i], "soft"
-		if mode == u.mode {
-			style, modeName = "active", label
+		status = fmt.Sprintf("正在读取%s第 %d 页…", modeLabel(u.targetMode()), u.targetList().page)
+	} else if u.result != "" || u.hero != "" {
+		status = fmt.Sprintf("已筛选 %d / %d 场", len(indices), len(u.rows))
+		u.button("clearMatchFilter", "清除筛选", x+w-228, head+7, 82, 30, "link", func() { u.result, u.hero = "", ""; u.scroll = min(u.scroll, u.matchOffset); u.redraw() })
+	} else if paging {
+		status = fmt.Sprintf("第 %d 页", u.page)
+		if u.end {
+			status += " · 已到底"
 		}
-		u.button("mode-"+mode, label, x+w-136+i*62, y+11, 58, 30, style, func() {
-			if u.mode != mode {
+	}
+	gap := 144
+	if !u.listBusy && (u.result != "" || u.hero != "") {
+		gap = 232
+	}
+	u.right(x+w-gap-184, head, 184, 44, 13, u.c.muted, status)
+	for i, mode := range []string{"sport", "leisure"} {
+		style := "soft"
+		if mode == u.targetMode() {
+			style = "active"
+		}
+		u.button("mode-"+mode, modeLabel(mode), x+w-136+i*62, head+7, 58, 30, style, func() {
+			if u.targetMode() != mode {
 				u.loadMatches(mode, 1, false)
 			}
 		})
 	}
 	if len(u.rows) > 0 {
-		u.drawMatchSummary(x+12, y+52, w-24)
+		u.drawMatchSummary(x+12, head+42, w-24)
 	}
-	y += top
 	if len(indices) > 0 {
 		cols := matchColumns(w - 40)
-		u.box(x+8, y, w-16, 32, 6, u.c.soft)
+		u.box(x+8, head+top, w-16, 30, 6, u.c.soft)
 		left := x + 12
 		for i, label := range []string{"结果 / 地图", "英雄 / 比分", "击杀 / 助攻 / 死亡", "最后一击", "伤害", "治疗", "抵挡"} {
 			if i == 2 && cols[i] < 110 {
 				label = "击 / 助 / 死"
 			}
 			if i < 3 {
-				u.text(left, y, cols[i]-4, 32, 12, u.c.muted, label)
+				u.text(left, head+top, cols[i]-4, 30, 12, u.c.muted, label)
 			} else {
-				u.right(left, y, cols[i], 32, 12, u.c.muted, label)
+				u.right(left, head+top, cols[i], 30, 12, u.c.muted, label)
 			}
 			left += cols[i]
 		}
+		done := u.clip(x, head+top+30, w, u.area.h)
 		for i, index := range indices {
-			u.drawMatchRow(x, y+32+i*rowH, w, rowH, index, cols)
+			u.drawMatchRow(x, y+top+30+i*rowH, w, rowH, index, cols)
 		}
-	} else if len(u.rows) > 0 {
-		u.center(x+w/2-172, y, 224, body, 14, u.c.muted, "当前筛选条件下没有对局")
-		u.button("clearMatchFilter", "清除筛选", x+w/2+60, y+18, 92, 32, "soft", func() { u.result, u.hero = "", ""; u.redraw() })
+		done()
 	} else {
-		msg := "暂无" + modeName + "对局"
-		if u.listBusy {
+		msg := "暂无" + modeLabel(u.mode) + "对局"
+		switch {
+		case len(u.rows) > 0:
+			msg = "本页没有符合筛选条件的对局"
+		case u.listBusy:
 			msg = "正在读取对局…"
-		} else if u.reportError != "" {
+		case u.reportError != "":
 			msg = "暂时无法显示对局"
 		}
-		u.center(x, y, w, body, 14, u.c.muted, msg)
+		u.center(x, head+top, w, body, 14, u.c.muted, msg)
 	}
-	y += body
+	y += top + body
 	if paging {
 		var prev, next func()
 		if u.page > 1 && !u.listBusy {
@@ -414,11 +434,18 @@ func (u *nativeUI) drawMatches(x, y, w int) int {
 		if !u.end && !u.listBusy {
 			next = func() { u.loadMatches(u.mode, u.page+1, false) }
 		}
-		u.button("prev", "上一页", x+w/2-128, y+12, 80, 32, "soft", prev)
-		u.center(x+w/2-48, y+12, 96, 32, 13, u.c.muted, fmt.Sprintf("第 %d 页", u.page))
-		u.button("next", "下一页", x+w/2+48, y+12, 80, 32, "soft", next)
+		u.button("prev", "上一页", x+w/2-128, y+7, 80, 32, "soft", prev)
+		u.center(x+w/2-48, y+7, 96, 32, 13, u.c.muted, fmt.Sprintf("第 %d 页", u.page))
+		u.button("next", "下一页", x+w/2+48, y+7, 80, 32, "soft", next)
 	}
 	return y + footer
+}
+
+func modeLabel(mode string) string {
+	if mode == "leisure" {
+		return "休闲"
+	}
+	return "竞技"
 }
 
 func (u *nativeUI) drawMatchSummary(x, y, w int) {
@@ -444,9 +471,7 @@ func (u *nativeUI) drawMatchSummary(x, y, w int) {
 	if len(rows) > 1 {
 		right := x + w
 		filterY := y
-		if w < 576 {
-			filterY += 36
-		}
+
 		if len(s.heroes) > 1 || u.hero != "" {
 			right -= 116
 			current := u.hero
@@ -460,6 +485,7 @@ func (u *nativeUI) drawMatchSummary(x, y, w int) {
 				}
 				u.popup(items, func(i int) {
 					u.hero = ""
+					u.scroll = min(u.scroll, u.matchOffset)
 					if i > 0 {
 						u.hero = s.heroes[i-1]
 					}
@@ -478,11 +504,9 @@ func (u *nativeUI) drawMatchSummary(x, y, w int) {
 				style = "active"
 			}
 			left := right + []int{0, 52, 92}[i]
-			u.button("result-"+id, label, left, filterY, []int{48, 36, 36}[i], 30, style, func() { u.result = result; u.redraw() })
+			u.button("result-"+id, label, left, filterY, []int{48, 36, 36}[i], 30, style, func() { u.result = result; u.scroll = min(u.scroll, u.matchOffset); u.redraw() })
 		}
-		if filterY == y {
-			room = right - x - 4
-		}
+		room = right - x - 4
 	}
 	short := label
 	if room < 390 {
@@ -517,7 +541,7 @@ func (u *nativeUI) drawMatchRow(x, y, w, h, index int, cols [7]int) {
 	}
 	u.box(x+12, y+h-1, w-24, 1, 0, u.c.edge)
 	left := x + 12
-	u.resultPill(left, y+14, row.Result)
+	u.resultPill(left, y+(h-28)/2, row.Result)
 	mapW := cols[0] - 44
 	if len(row.party) > 0 {
 		mapW -= 56
@@ -525,14 +549,14 @@ func (u *nativeUI) drawMatchRow(x, y, w, h, index int, cols [7]int) {
 		u.center(left+40+mapW, y+7, 52, 20, -12, u.c.good, fmt.Sprintf("开黑 +%d", len(row.party)))
 	}
 	u.text(left+36, y+5, mapW, 24, -14, u.c.ink, dash(row.Map))
-	u.text(left+36, y+28, cols[0]-40, 21, 12, u.c.muted, when)
+	u.text(left+36, y+25, cols[0]-40, 20, 12, u.c.muted, when)
 	left += cols[0]
 	u.text(left, y+5, cols[1]-6, 24, 14, u.c.ink, dash(row.Hero))
-	u.text(left, y+28, cols[1]-6, 21, 12, u.c.muted, matchScore(row.Match))
+	u.text(left, y+25, cols[1]-6, 20, 12, u.c.muted, matchScore(row.Match))
 	left += cols[1]
 	u.text(left, y+5, cols[2]-4, 24, -14, u.c.ink, kdaText(row.Stats))
 	if ratio := kdaRatio(row.Stats); !math.IsNaN(ratio) {
-		u.text(left, y+28, cols[2], 21, 12, u.c.muted, "KDA "+fixedStat(ratio, 1))
+		u.text(left, y+25, cols[2], 20, 12, u.c.muted, "KDA "+fixedStat(ratio, 1))
 	}
 	left += cols[2]
 	hits := fmtInt(row.FinalHit)
@@ -594,26 +618,31 @@ func (u *nativeUI) drawScore(w, h int) {
 		head += 52
 	}
 	compare := a.comparisons()
-	const rowH = 46
-	total := 40
-	if len(compare) > 0 {
-		total += 64
-	}
-	for _, side := range a.sides {
-		total += 40 + 30 + rowH*len(side.team) + 8 + 12
-	}
 	height := max(0, h-head)
+	// Budget space for team labels and the footer before sizing player rows.
+	// A narrow table needs two lines for hero and rank.
+	total := 30 + len(a.sides)*scoreTeamFrame
+	if len(compare) > 0 {
+		total += 60
+	}
+	players := len(d.Team) + len(d.Enemy)
+	minRow := 36
+	if scoreColumnsFor(bodyW-24).rank == 0 {
+		minRow = 43
+	}
+	rowH := max(minRow, min(46, (height-total)/max(1, players)))
+	total += players * rowH
 	u.maxScroll = max(0, total-height)
 	u.scoreScroll = max(0, min(u.scoreScroll, u.maxScroll))
 	done := u.clip(0, head, w, height)
 	y := head - u.scoreScroll
 	if len(compare) > 0 {
 		u.drawCompare(x, y, bodyW, a.sides[0].title, compare)
-		y += 64
+		y += 60
 	}
 	for _, side := range a.sides {
 		u.drawScoreTeam(x, y, bodyW, rowH, side, a)
-		y += 40 + 30 + rowH*len(side.team) + 8 + 12
+		y += scoreTeamFrame + rowH*len(side.team)
 	}
 	help := "点击数值列头排序，点击蓝色昵称查看战绩。"
 	if a.hasParty {
@@ -668,32 +697,34 @@ func scoreColumnsFor(w int) scoreLayout {
 	return layout
 }
 
+const scoreTeamFrame = 34 + 28 + 6 + 8 // heading, columns, padding, gap
+
 func (u *nativeUI) drawScoreTeam(x, y, w, rowH int, side scoreSide, a scoreAnalysis) {
-	u.box(x, y, w, 40+30+rowH*len(side.team)+8, 10, u.c.surface)
+	u.box(x, y, w, scoreTeamFrame+rowH*len(side.team)-8, 10, u.c.surface)
 	x, w = x+12, w-24
 	ink := u.c.accent
 	if side.key == "enemy" {
 		ink = u.c.bad
 	}
-	u.text(x, y, 106, 40, -15, ink, fmt.Sprintf("%s · %d 人", side.title, len(side.team)))
+	u.text(x, y, 106, 34, -15, ink, fmt.Sprintf("%s · %d 人", side.title, len(side.team)))
 	summary := statInt(side.total("kill")) + " 击杀 · " + statInt(side.total("damage")) + " 伤害 · " + statInt(side.total("heal")) + " 治疗"
-	u.text(x+108, y, 268, 40, 13, u.c.muted, summary)
+	u.text(x+108, y, 268, 34, 13, u.c.muted, summary)
 	if len(side.bans) > 0 {
 		bans := "禁用  " + strings.Join(side.bans, "、")
-		u.right(x+384, y, w-384, 40, 13, u.c.muted, bans)
-		u.hit("bans-"+side.key, bans, x+384, y, w-384, 40, nil)
+		u.right(x+384, y, w-384, 34, 13, u.c.muted, bans)
+		u.hit("bans-"+side.key, bans, x+384, y, w-384, 34, nil)
 	}
-	y += 40
-	u.box(x-4, y, w+8, 30, 6, u.c.soft)
+	y += 34
+	u.box(x-4, y, w+8, 28, 6, u.c.soft)
 	cols := scoreColumnsFor(w)
-	u.text(x+4, y, cols.name-4, 30, 12, u.c.muted, "玩家")
+	u.text(x+4, y, cols.name-4, 28, 12, u.c.muted, "玩家")
 	heroLabel := "英雄"
 	if cols.rank == 0 {
 		heroLabel = "英雄 / 段位"
 	}
-	u.text(x+cols.name, y, cols.hero, 30, 12, u.c.muted, heroLabel)
+	u.text(x+cols.name, y, cols.hero, 28, 12, u.c.muted, heroLabel)
 	if cols.rank > 0 {
-		u.text(x+cols.name+cols.hero, y, cols.rank, 30, 12, u.c.muted, "段位")
+		u.text(x+cols.name+cols.hero, y, cols.rank, 28, 12, u.c.muted, "段位")
 	}
 	left := x + cols.name + cols.hero + cols.rank
 	for i, col := range scoreColumns {
@@ -706,14 +737,14 @@ func (u *nativeUI) drawScoreTeam(x, y, w, rowH int, side scoreSide, a scoreAnaly
 				label += " ↓"
 			}
 		}
-		if u.hit("sort-"+side.key+"-"+col.key, "按"+col.label+"排序", left, y, cols.metrics[i], 30, func() { u.sortBy(col.key); u.redraw() }) {
-			u.box(left, y, cols.metrics[i], 30, 6, u.c.tint)
+		if u.hit("sort-"+side.key+"-"+col.key, "按"+col.label+"排序", left, y, cols.metrics[i], 28, func() { u.sortBy(col.key); u.redraw() }) {
+			u.box(left, y, cols.metrics[i], 28, 6, u.c.tint)
 			fg = u.c.accent
 		}
-		u.right(left, y, cols.metrics[i]-2, 30, -12, fg, label)
+		u.right(left, y, cols.metrics[i]-2, 28, -12, fg, label)
 		left += cols.metrics[i]
 	}
-	y += 30
+	y += 28
 	for i, p := range scoreOrder(side.team, u.sortKey, u.ascending) {
 		u.drawScoreRow(x, y+i*rowH, w, rowH, cols, p, side, a)
 	}
@@ -742,24 +773,40 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 	ink := u.c.ink
 	if p.ID != "" && p.Name != "" && !subject && !u.chainBusy {
 		ink = u.c.accent
-		jump = func() { u.loadPlayer(api.Input{ID: p.ID}, true, false) }
+		jump = func() { u.loadPlayer(api.Input{ID: p.ID, Name: p.Name}, true, false) }
 	}
-	nameH := h
-	if badge != "" || party {
-		nameH = 25
-	}
-	if u.hit("chain-"+p.ID, scoreTip(p, side.team), x, y, cols.name-6, nameH, jump) && jump != nil {
-		u.box(x+4, y+nameH/2+9, cols.name-12, 1, 0, u.c.accent)
-	}
-	u.text(x+4, y, cols.name-10, nameH, -13, ink, dash(p.Name))
-	bx := x + 4
+	badgeWidth := 0
 	if badge != "" {
-		width := 48
+		badgeWidth = 28
+		if !p.IsMe {
+			badgeWidth = 50
+		}
+	}
+	if party {
+		badgeWidth += 42
+	}
+	// Keep badges on the same line on desktop. In tight columns, stack
+	// them under the nickname and keep the player link unambiguous.
+	inline := badgeWidth > 0 && cols.name-badgeWidth >= 135
+	nameW, nameH := cols.name-6, h
+	bx, by := x+4, y+h-20
+	if inline {
+		nameW -= badgeWidth
+		bx, by = x+nameW, y+(h-18)/2
+	} else if badgeWidth > 0 {
+		nameH = h - 19
+	}
+	if u.hit("chain-"+p.ID, scoreTip(p, side.team), x, y, nameW, nameH, jump) && jump != nil {
+		u.box(x+4, y+nameH/2+8, nameW-10, 1, 0, u.c.accent)
+	}
+	u.text(x+4, y, nameW-4, nameH, -13, ink, dash(p.Name))
+	if badge != "" {
+		width := 46
 		if p.IsMe {
 			width = 24
 		}
-		u.box(bx, y+24, width, 18, 5, u.c.surface)
-		u.center(bx, y+24, width, 18, -12, u.c.accent, badge)
+		u.box(bx, by, width, 18, 5, u.c.surface)
+		u.center(bx, by, width, 18, -12, u.c.accent, badge)
 		bx += width + 4
 	}
 	if party {
@@ -767,9 +814,9 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 		if a.hasMe {
 			label = "与我开黑"
 		}
-		u.box(bx, y+24, 38, 18, 5, u.c.goodBg)
-		u.center(bx, y+24, 38, 18, -12, u.c.good, "开黑")
-		u.hit("party-"+p.ID, label, bx, y+24, 38, 18, nil)
+		u.box(bx, by, 38, 18, 5, u.c.goodBg)
+		u.center(bx, by, 38, 18, -12, u.c.good, "开黑")
+		u.hit("party-"+p.ID, label, bx, by, 38, 18, nil)
 	}
 	left := x + cols.name
 	if cols.rank == 0 {
@@ -808,7 +855,7 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 		if peak := a.peak[col.key]; n > 0 && peak > 0 {
 			size := int(math.Round(n / peak * float64(width-10)))
 			if size > 0 {
-				u.box(left+width-2-size, y+h-9, size, 3, 1, bar)
+				u.box(left+width-2-size, y+h-6, size, 2, 1, bar)
 			}
 		}
 		left += width

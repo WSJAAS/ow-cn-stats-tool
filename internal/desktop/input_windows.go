@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"syscall"
@@ -8,6 +9,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"ow-cn-stats-tool/internal/api"
+	"ow-cn-stats-tool/internal/config"
 	"ow-cn-stats-tool/internal/store"
 )
 
@@ -40,7 +42,7 @@ func (u *nativeUI) edit(id, initial, placeholder string, x, y, w, h int, secret 
 		if secret {
 			style |= 0x20
 		}
-		handle := first(user.NewProc("CreateWindowExW").Call(0, ptr(wide("EDIT")), ptr(wide(initial)), style, 0, 0, 1, 1, u.a.hwnd, 0, u.a.instance, 0))
+		handle := first(user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide("EDIT"))), uintptr(unsafe.Pointer(wide(initial))), style, 0, 0, 1, 1, u.a.hwnd, 0, u.a.instance, 0))
 		if handle == 0 {
 			return
 		}
@@ -66,12 +68,24 @@ func (u *nativeUI) edit(id, initial, placeholder string, x, y, w, h int, secret 
 		sendMessage.Call(e.h, 0x30, f, 1)
 		e.font = f
 	}
-	r := u.rect(x+9, y+(h-21)/2, w-18, 21)
+	editWidth := w - 18
+	if id == "query" {
+		switch {
+		case u.query != "":
+			editWidth -= 25
+			u.button("clearQuery", "×", x+w-29, y+(h-24)/2, 24, 24, "plain", func() { u.clearQuery(); u.focus("query") })
+		case w >= 336:
+			editWidth -= 60
+			u.box(x+w-61, y+(h-22)/2, 52, 22, 4, u.c.soft)
+			u.center(x+w-61, y, 52, h, 12, u.c.muted, "Ctrl+K")
+		}
+	}
+	r := u.rect(x+9, y+(h-21)/2, editWidth, 21)
 	if r != e.r {
 		procSetPos.Call(e.h, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), noZOrder|noActivate)
 		e.r = r
 	}
-	u.hit("edit-"+id, "", x, y, w, h, func() { u.focus(id) })
+	u.hit("edit-"+id, "", x, y, editWidth+18, h, func() { u.focus(id) })
 }
 func (u *nativeUI) destroyEdits() {
 	for id, e := range u.edits {
@@ -83,14 +97,14 @@ func (u *nativeUI) value(id string) string {
 	if e := u.edits[id]; e != nil {
 		n := first(user.NewProc("GetWindowTextLengthW").Call(e.h))
 		b := make([]uint16, n+1)
-		user.NewProc("GetWindowTextW").Call(e.h, ptr(&b[0]), n+1)
+		user.NewProc("GetWindowTextW").Call(e.h, uintptr(unsafe.Pointer(&b[0])), n+1)
 		return windows.UTF16ToString(b)
 	}
 	return ""
 }
 func (u *nativeUI) setValue(id, s string) {
 	if e := u.edits[id]; e != nil {
-		user.NewProc("SetWindowTextW").Call(e.h, ptr(wide(s)))
+		user.NewProc("SetWindowTextW").Call(e.h, uintptr(unsafe.Pointer(wide(s))))
 	}
 }
 func (u *nativeUI) focus(id string) {
@@ -112,7 +126,7 @@ func (u *nativeUI) focused() string {
 	return ""
 }
 func (u *nativeUI) confirm(title, body string) bool {
-	return first(user.NewProc("MessageBoxW").Call(u.a.hwnd, ptr(wide(body)), ptr(wide(title)), 0x134)) == 6
+	return first(user.NewProc("MessageBoxW").Call(u.a.hwnd, uintptr(unsafe.Pointer(wide(body))), uintptr(unsafe.Pointer(wide(title))), 0x134)) == 6
 }
 func (u *nativeUI) popup(options []string, pick func(int)) {
 	menu := first(user.NewProc("CreatePopupMenu").Call())
@@ -121,14 +135,14 @@ func (u *nativeUI) popup(options []string, pick func(int)) {
 	}
 	defer user.NewProc("DestroyMenu").Call(menu)
 	for i, s := range options {
-		user.NewProc("AppendMenuW").Call(menu, 0, uintptr(i+1), ptr(wide(strings.ReplaceAll(s, "&", "&&"))))
+		user.NewProc("AppendMenuW").Call(menu, 0, uintptr(i+1), uintptr(unsafe.Pointer(wide(strings.ReplaceAll(s, "&", "&&")))))
 	}
 	var pt point
-	user.NewProc("GetCursorPos").Call(ptr(&pt))
+	user.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&pt)))
 	for _, t := range u.hits {
 		if t.id == u.tab {
 			pt = point{int32(u.px(t.x)), int32(u.px(t.y + t.h))}
-			user.NewProc("ClientToScreen").Call(u.a.hwnd, ptr(&pt))
+			user.NewProc("ClientToScreen").Call(u.a.hwnd, uintptr(unsafe.Pointer(&pt)))
 			break
 		}
 	}
@@ -177,17 +191,30 @@ func (u *nativeUI) clearQuery() {
 	u.query = ""
 	u.setValue("query", "")
 	u.closeResults()
-	setFocus.Call(u.a.hwnd)
+	if u.focused() == "query" {
+		setFocus.Call(u.a.hwnd)
+	}
 }
 func (u *nativeUI) choose(p store.Player) {
 	u.closeResults()
 	if !u.signedIn {
-		u.openScan()
+		u.startLogin(&p)
 		return
 	}
-	u.loadPlayer(api.Input{ID: p.ID, Name: p.Name}, false, false)
+	u.searchPlayer(api.Input{ID: p.ID, Name: p.Name})
+}
+func (u *nativeUI) focusQuery() {
+	if strings.TrimSpace(u.query) == "" {
+		u.focus("query")
+		return
+	}
+	u.lookup(true)
 }
 func (u *nativeUI) lookup(submit bool) {
+	if submit && u.results && len(u.candidates) == 1 && strings.TrimSpace(u.query) != "" {
+		u.choose(u.candidates[0])
+		return
+	}
 	if submit && u.selected >= 0 && u.selected < len(u.candidates) {
 		u.choose(u.candidates[u.selected])
 		return
@@ -214,7 +241,7 @@ func (u *nativeUI) lookup(submit bool) {
 		u.redraw()
 	})
 }
-func (u *nativeUI) scrollBy(delta int) {
+func (u *nativeUI) scrollBy(delta int, mouse bool) {
 	pos, limit := &u.scroll, u.maxScroll
 	switch {
 	case u.results:
@@ -224,11 +251,52 @@ func (u *nativeUI) scrollBy(delta int) {
 		pos = &u.scrollPanel
 	case u.detail != nil:
 		pos = &u.scoreScroll
-	case u.drawer || u.mx >= 0 && u.mx < u.railWidth:
+	case u.drawer || (mouse && u.mx >= 0 && u.mx < u.railWidth):
 		pos, limit = &u.railScroll, u.railMax
 	}
 	*pos = max(0, min(limit, *pos+delta))
 	u.tab = ""
+	u.redraw()
+}
+
+// Controls are painted in stacking order. Tab follows visual rows instead.
+func (u *nativeUI) moveFocus(edit string, reverse bool) {
+	var order []target
+	for _, t := range u.hits {
+		switch t.id {
+		case "panelBackdrop", "scrim", "drag", "resize", "alpha", "clearQuery":
+			continue
+		}
+		if t.run != nil && !strings.HasPrefix(t.id, "scroll-") && !strings.HasPrefix(t.id, "candidate-") {
+			order = append(order, t)
+		}
+	}
+	if len(order) == 0 {
+		return
+	}
+	slices.SortStableFunc(order, func(a, b target) int {
+		if n := cmp.Compare(a.y+a.h/2, b.y+b.h/2); n != 0 {
+			return n
+		}
+		return cmp.Compare(a.x, b.x)
+	})
+	current := u.tab
+	if edit != "" {
+		current = "edit-" + edit
+	}
+	i := slices.IndexFunc(order, func(t target) bool { return t.id == current })
+	if reverse {
+		i = max(0, i) - 1
+	} else {
+		i++
+	}
+	id := order[(i+len(order))%len(order)].id
+	if name, ok := strings.CutPrefix(id, "edit-"); ok {
+		u.focus(name)
+		return
+	}
+	setFocus.Call(u.a.hwnd)
+	u.tab = id
 	u.redraw()
 }
 func keyHeld(key uintptr) bool { return first(user.NewProc("GetKeyState").Call(key))&0x8000 != 0 }
@@ -257,9 +325,11 @@ func (u *nativeUI) key(m *winMessage) bool {
 		}
 	case 27:
 		switch {
-		case u.results:
+		case u.results || edit == "query":
 			u.closeResults()
 			setFocus.Call(u.a.hwnd)
+		case u.panel == "logs":
+			u.openSettings()
 		case u.panel != "":
 			u.closePanels()
 		case u.detail != nil || u.detailBusy:
@@ -267,8 +337,6 @@ func (u *nativeUI) key(m *winMessage) bool {
 		case u.drawer:
 			u.drawer = false
 			u.redraw()
-		case edit == "query":
-			setFocus.Call(u.a.hwnd)
 		case u.mini:
 			u.a.hide()
 		default:
@@ -276,34 +344,8 @@ func (u *nativeUI) key(m *winMessage) bool {
 		}
 		return true
 	case 9:
-		ids := []string{}
-		for _, t := range u.hits {
-			if t.run != nil && t.id != "panelBackdrop" && t.id != "scrim" && t.id != "drag" && t.id != "resize" && !strings.HasPrefix(t.id, "scroll-") {
-				ids = append(ids, t.id)
-			}
-		}
-		if len(ids) == 0 {
-			return true
-		}
-		current := u.tab
-		if edit != "" {
-			current = "edit-" + edit
-		}
-		i := slices.Index(ids, current)
-		if keyHeld(16) {
-			if i < 0 {
-				i = 0
-			}
-			i += len(ids) - 2
-		}
-		id := ids[(i+1)%len(ids)]
-		if name, ok := strings.CutPrefix(id, "edit-"); ok {
-			u.focus(name)
-		} else {
-			setFocus.Call(u.a.hwnd)
-			u.tab = id
-			u.redraw()
-		}
+		u.closeResults()
+		u.moveFocus(edit, keyHeld(16))
 		return true
 	case 13, 32:
 		if m.W == 32 && edit != "" {
@@ -311,6 +353,10 @@ func (u *nativeUI) key(m *winMessage) bool {
 		}
 		if edit == "query" {
 			u.lookup(true)
+			return true
+		}
+		if edit == "role" && u.value("token") == "" {
+			u.focus("token")
 			return true
 		}
 		if edit != "" {
@@ -338,12 +384,12 @@ func (u *nativeUI) key(m *winMessage) bool {
 			return true
 		}
 		if edit == "" {
-			u.scrollBy(52 * d)
+			u.scrollBy(52*d, false)
 			return true
 		}
 	case 33, 34, 35, 36:
 		if edit == "" {
-			u.scrollBy(map[uintptr]int{33: -320, 34: 320, 35: 1000000, 36: -1000000}[m.W])
+			u.scrollBy(map[uintptr]int{33: -320, 34: 320, 35: 1000000, 36: -1000000}[m.W], false)
 			return true
 		}
 	}
@@ -399,7 +445,7 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		u.mx, u.my = -1, -1
 		u.redraw()
 	case 0x20a:
-		u.scrollBy(-int(int16(w>>16)) * 96 / 120)
+		u.scrollBy(-int(int16(w>>16))*96/120, true)
 		return 0, true
 	case 0x200, 0x201, 0x202:
 		x, y := u.dip(int(int16(l))), u.dip(int(int16(l>>16)))
@@ -417,10 +463,10 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		}
 		if msg == 0x201 {
 			u.tab = ""
-			if u.results && !strings.HasPrefix(t.id, "candidate-") && t.id != "search" && t.id != "scroll-content" {
+			// The suggestion list covers only its own rectangle. Dismiss it
+			// without consuming the click on an unrelated action.
+			if !strings.HasPrefix(t.id, "candidate-") && t.id != "search" && t.id != "scroll-candidates" {
 				u.closeResults()
-				setFocus.Call(hwnd)
-				return 0, true
 			}
 			if t.id == "drag" || t.id == "resize" {
 				u.a.moveOrResize(sizing[t.id])
@@ -450,10 +496,9 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 				user.NewProc("ReleaseCapture").Call()
 			}
 			if down == "alpha" {
-				p := u.a.prefs
-				p.Opacity = u.alpha
+				alpha := u.alpha
 				u.alpha = 0
-				u.savePrefs(p, nil)
+				u.savePrefs(func(p *config.Settings) { p.Opacity = alpha }, nil)
 			} else if t.id == down && t.run != nil && !strings.HasPrefix(down, "scroll-") {
 				t.run()
 			}
@@ -461,6 +506,9 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		}
 		return 0, true
 	case 0x215:
+		if u.down == "alpha" {
+			u.alpha = 0
+		}
 		u.dragScroll = nil
 		u.down = ""
 		u.redraw()
@@ -508,11 +556,11 @@ func editProc(h uintptr, msg uint32, w, l, id, data uintptr) uintptr {
 					break
 				}
 				var r Rect
-				user.NewProc("GetClientRect").Call(h, ptr(&r))
+				user.NewProc("GetClientRect").Call(h, uintptr(unsafe.Pointer(&r)))
 				old := first(selectObject.Call(dc, e.font))
 				setTextColor.Call(dc, uintptr(u.c.muted))
 				gdi.NewProc("SetBkMode").Call(dc, 1)
-				drawText.Call(dc, ptr(wide(e.hint)), ^uintptr(0), ptr(&r), 0x8824)
+				drawText.Call(dc, uintptr(unsafe.Pointer(wide(e.hint))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x8824)
 				selectObject.Call(dc, old)
 				user.NewProc("ReleaseDC").Call(h, dc)
 			}

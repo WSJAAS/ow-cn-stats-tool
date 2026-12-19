@@ -24,15 +24,18 @@ const (
 	coreNewWindowRequested = 44
 )
 
+// Pass pointer lifetimes through this wrapper to the synchronous COM call.
+//
+//go:uintptrescapes
 func (obj *comObject) call(slot int, args ...uintptr) uintptr {
-	parameters := append([]uintptr{ptr(obj)}, args...)
+	parameters := append([]uintptr{uintptr(unsafe.Pointer(obj))}, args...)
 	result, _, _ := syscall.SyscallN(obj.vtbl[slot], parameters...)
 	runtime.KeepAlive(obj)
 	return result
 }
 func (obj *comObject) uri(slot int) string {
 	var p *uint16
-	if obj.call(slot, ptr(&p)) != 0 || p == nil {
+	if obj.call(slot, uintptr(unsafe.Pointer(&p))) != 0 || p == nil {
 		return ""
 	}
 	defer windows.CoTaskMemFree(unsafe.Pointer(p))
@@ -43,7 +46,7 @@ func core(v *browserView) *comObject {
 		return nil
 	}
 	var obj *comObject
-	v.ctl.call(controllerCore, ptr(&obj))
+	v.ctl.call(controllerCore, uintptr(unsafe.Pointer(&obj)))
 	return obj
 }
 func processHandle(v *browserView) windows.Handle {
@@ -56,7 +59,7 @@ func processHandle(v *browserView) windows.Handle {
 	}
 	defer obj.call(2)
 	var pid uint32
-	if obj.call(coreBrowserProcessID, ptr(&pid)) != 0 || pid == 0 {
+	if obj.call(coreBrowserProcessID, uintptr(unsafe.Pointer(&pid))) != 0 || pid == 0 {
 		return 0
 	}
 	h, _ := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
@@ -132,7 +135,7 @@ func secureView(v *browserView, origin string) bool {
 	}
 	defer obj.call(2)
 	var settings *comObject
-	if obj.call(3, ptr(&settings)) != 0 || settings == nil {
+	if obj.call(3, uintptr(unsafe.Pointer(&settings))) != 0 || settings == nil {
 		return false
 	}
 	defer settings.call(2)
@@ -149,7 +152,7 @@ func secureView(v *browserView, origin string) bool {
 		}
 	})
 	defer permission.release()
-	if obj.call(23, ptr(permission), ptr(&cookie)) != 0 {
+	if obj.call(23, uintptr(unsafe.Pointer(permission)), uintptr(unsafe.Pointer(&cookie))) != 0 {
 		return false
 	}
 	nav := handler(func(_, args uintptr) {
@@ -163,7 +166,7 @@ func secureView(v *browserView, origin string) bool {
 		(*comObject)(address(args)).call(6, 1) // NewWindowRequestedEventArgs.put_Handled
 	})
 	defer popup.release()
-	return obj.call(coreNavigationStarting, ptr(nav), ptr(&cookie)) == 0 && obj.call(coreNewWindowRequested, ptr(popup), ptr(&cookie)) == 0
+	return obj.call(coreNavigationStarting, uintptr(unsafe.Pointer(nav)), uintptr(unsafe.Pointer(&cookie))) == 0 && obj.call(coreNewWindowRequested, uintptr(unsafe.Pointer(popup)), uintptr(unsafe.Pointer(&cookie))) == 0
 }
 
 // readScript receives a JSON result through the native completion callback. No
@@ -186,7 +189,7 @@ func readScript(v *browserView, origin, script string, done func(string)) bool {
 	})
 	defer h.release()
 	code := wide(script)
-	hr := obj.call(coreExecuteScript, ptr(code), ptr(h))
+	hr := obj.call(coreExecuteScript, uintptr(unsafe.Pointer(code)), uintptr(unsafe.Pointer(h)))
 	runtime.KeepAlive(code)
 	return hr == 0
 }

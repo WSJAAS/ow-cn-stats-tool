@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"ow-cn-stats-tool/internal/config"
@@ -43,7 +44,7 @@ func nativeRun(t *testing.T, files fs.FS, tr http.RoundTripper, steps func(*App)
 		}()
 	}
 	timer := time.AfterFunc(45*time.Second, func() {
-		h := first(user.NewProc("FindWindowW").Call(ptr(wide(a.class)), ptr(wide(productTitle))))
+		h := first(user.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(wide(a.class))), uintptr(unsafe.Pointer(wide(productTitle)))))
 		if h != 0 {
 			procPost.Call(h, wmClose, 0, 0)
 		}

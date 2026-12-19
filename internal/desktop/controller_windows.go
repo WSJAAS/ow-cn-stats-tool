@@ -1,6 +1,9 @@
 package desktop
 
-import "runtime"
+import (
+	"runtime"
+	"unsafe"
+)
 
 // One controller per surface. All completions run on the STA. In particular,
 // never run a nested message loop while a controller is being constructed.
@@ -15,8 +18,8 @@ func (v *browserView) Resize() {
 		return
 	}
 	var r Rect
-	user.NewProc("GetClientRect").Call(v.hwnd, ptr(&r))
-	v.ctl.call(6, ptr(&r))
+	user.NewProc("GetClientRect").Call(v.hwnd, uintptr(unsafe.Pointer(&r)))
+	v.ctl.call(6, uintptr(unsafe.Pointer(&r)))
 }
 func (v *browserView) NotifyParentWindowPositionChanged() {
 	if v != nil && v.ctl != nil {
@@ -46,9 +49,9 @@ func (v *browserView) textCommand(slot int, value string) {
 	defer obj.call(2)
 	buf := wide(value)
 	if slot == 5 {
-		obj.call(slot, ptr(buf))
+		obj.call(slot, uintptr(unsafe.Pointer(buf)))
 	} else {
-		obj.call(slot, ptr(buf), 0)
+		obj.call(slot, uintptr(unsafe.Pointer(buf)), 0)
 	}
 	runtime.KeepAlive(buf)
 }

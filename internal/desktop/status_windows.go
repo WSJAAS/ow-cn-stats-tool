@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unsafe"
 )
 
 // Only enum values can cross this boundary. The handler does not request
@@ -45,7 +46,7 @@ func (a *App) observeLoginResponses(l *loginWindow) {
 	defer obj.call(2)
 	var v2 *comObject
 	iid, _ := windows.GUIDFromString("{9E8F0CF8-E670-4B5E-B2BC-73E061E3184C}")
-	if obj.call(0, ptr(&iid), ptr(&v2)) != 0 || v2 == nil {
+	if obj.call(0, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&v2))) != 0 || v2 == nil {
 		return
 	}
 	defer v2.call(2)
@@ -60,17 +61,17 @@ func (a *App) observeLoginResponses(l *loginWindow) {
 		}
 		args := (*comObject)(address(arg))
 		var request, response *comObject
-		if args.call(3, ptr(&request)) != 0 || request == nil {
+		if args.call(3, uintptr(unsafe.Pointer(&request))) != 0 || request == nil {
 			return
 		}
 		defer request.call(2)
 		kind := serviceKind(request.uri(3))
-		if kind == "" || args.call(4, ptr(&response)) != 0 || response == nil {
+		if kind == "" || args.call(4, uintptr(unsafe.Pointer(&response))) != 0 || response == nil {
 			return
 		}
 		defer response.call(2)
 		var code int32
-		if response.call(4, ptr(&code)) != 0 || code < 100 || code > 599 {
+		if response.call(4, uintptr(unsafe.Pointer(&code))) != 0 || code < 100 || code > 599 {
 			return
 		}
 		if prev := recent[kind]; prev.code == code && time.Since(prev.at) < 8*time.Second {
@@ -85,5 +86,5 @@ func (a *App) observeLoginResponses(l *loginWindow) {
 	})
 	defer hook.release()
 	var cookie int64
-	v2.call(61, ptr(hook), ptr(&cookie))
+	v2.call(61, uintptr(unsafe.Pointer(hook)), uintptr(unsafe.Pointer(&cookie)))
 }

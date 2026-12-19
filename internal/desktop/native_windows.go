@@ -29,6 +29,7 @@ type nativeUI struct {
 	candidates                                             []store.Player
 	results                                                bool
 	selected, firstCandidate                               int
+	matchOffset                                            int
 	maxScroll, scrollPanel, railScroll, railMax, railWidth int
 	alpha                                                  int
 	saving                                                 bool
@@ -65,14 +66,19 @@ func (u *nativeUI) readSession() {
 	}
 }
 func (u *nativeUI) afterLogin() {
+	target := u.loginTarget
 	u.closePanels()
-	u.clearQuery()
 	u.resetReports()
 	u.readSession()
 	u.refreshLibrary()
-	if u.signedIn {
-		u.loadPlayer(api.Input{Self: true}, false, false)
+	if !u.signedIn {
+		return
 	}
+	if target != nil {
+		u.searchPlayer(api.Input{ID: target.ID, Name: target.Name})
+		return
+	}
+	u.loadPlayer(api.Input{Self: true}, false, false)
 }
 func (u *nativeUI) expired(err error) bool {
 	if !errors.Is(err, dashen.ErrExpired) {
@@ -130,9 +136,10 @@ func (u *nativeUI) notify(kind, message string) {
 	case "open-login":
 		u.openScan()
 	case "login-error":
+		target := u.loginTarget
 		u.closePanels()
 		u.reportError = message
-		u.retry = u.openScan
+		u.retry = func() { u.startLogin(target) }
 		u.toast(message)
 	case "login-status":
 		u.scanStage = message
@@ -184,12 +191,16 @@ func (u *nativeUI) closePanels() {
 	u.scrollPanel = 0
 	u.redraw()
 }
-func (u *nativeUI) openScan() {
+func (u *nativeUI) openScan() { u.startLogin(u.loginTarget) }
+
+func (u *nativeUI) startLogin(target *store.Player) {
 	if !supportsScan {
 		u.openManual()
+		u.loginTarget = target
 		return
 	}
 	u.openPanel("scan")
+	u.loginTarget = target
 	u.scanStage = "waiting"
 	u.a.openLogin()
 }
@@ -297,33 +308,11 @@ func (u *nativeUI) logout() {
 	})
 }
 
-// Settings are applied by the window thread and committed by the backend.
-// Merge only the changed fields, even when an earlier save is still running.
-func (u *nativeUI) savePrefs(p config.Settings, done func(error)) {
-	before := u.a.prefs
+// Apply each change to the latest committed settings, including rapid toggles.
+func (u *nativeUI) savePrefs(change func(*config.Settings), done func(error)) {
 	job := func() {
 		next := u.a.prefs
-		if p.Theme != before.Theme {
-			next.Theme = p.Theme
-		}
-		if p.Scale != before.Scale {
-			next.Scale = p.Scale
-		}
-		if p.MainKey != before.MainKey {
-			next.MainKey = p.MainKey
-		}
-		if p.MiniKey != before.MiniKey {
-			next.MiniKey = p.MiniKey
-		}
-		if p.Opacity != before.Opacity {
-			next.Opacity = p.Opacity
-		}
-		if p.ExitOnClose != before.ExitOnClose {
-			next.ExitOnClose = p.ExitOnClose
-		}
-		if p.Collapsed != before.Collapsed {
-			next.Collapsed = p.Collapsed
-		}
+		change(&next)
 		u.saving = true
 		u.fetch(u.ctx, "settings", api.Input{Settings: next}, func(_ any, err error) {
 			u.applyTheme()
@@ -347,7 +336,7 @@ func (u *nativeUI) savePrefs(p config.Settings, done func(error)) {
 	}
 }
 func (u *nativeUI) cycleTheme() {
-	p := u.a.prefs
-	p.Theme = map[string]string{"system": "light", "light": "dark", "dark": "system"}[p.Theme]
-	u.savePrefs(p, nil)
+	u.savePrefs(func(p *config.Settings) {
+		p.Theme = map[string]string{"system": "light", "light": "dark", "dark": "system"}[p.Theme]
+	}, nil)
 }
