@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"image/png"
 	"runtime"
+	"strings"
 	"testing"
 	"unsafe"
 
@@ -17,7 +18,7 @@ import (
 )
 
 // Only use an in-memory 32-bit DIB. No HWND, screen capture or user data.
-func mascotCanvas(t *testing.T) *nativeUI {
+func iconCanvas(t *testing.T) *nativeUI {
 	t.Helper()
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
@@ -38,7 +39,7 @@ func mascotCanvas(t *testing.T) *nativeUI {
 	gdi.NewProc("SetBkMode").Call(dc, 1)
 	u := &nativeUI{canvas: canvas{dc: dc, dpi: 96, area: region{0, 0, 800, 520}, fonts: map[int]uintptr{}, c: lightColors}}
 	t.Cleanup(func() {
-		u.releaseRoles()
+		u.releaseIcons()
 		selectObject.Call(dc, first(stockObject.Call(17)))
 		for _, font := range u.fonts {
 			deleteObject.Call(font)
@@ -49,7 +50,7 @@ func mascotCanvas(t *testing.T) *nativeUI {
 	return u
 }
 
-func TestMascotPNGs(t *testing.T) {
+func TestOfficialPNGs(t *testing.T) {
 	names := []string{"tank", "dps", "healer"}
 	for i := 0; i < 9; i++ {
 		names = append(names, fmt.Sprintf("rank-%d", i))
@@ -63,6 +64,13 @@ func TestMascotPNGs(t *testing.T) {
 			img, err := png.Decode(bytes.NewReader(data))
 			if err != nil {
 				t.Fatal(err)
+			}
+			size := 144
+			if strings.HasPrefix(name, "rank-") {
+				size = 220
+			}
+			if img.Bounds() != image.Rect(0, 0, size, size) {
+				t.Fatalf("unexpected icon dimensions %v", img.Bounds())
 			}
 			rgba := image.NewRGBA(img.Bounds())
 			draw.Draw(rgba, rgba.Bounds(), img, img.Bounds().Min, draw.Src)
@@ -81,18 +89,20 @@ func TestMascotPNGs(t *testing.T) {
 	}
 }
 
-func TestMascotIconsGDI(t *testing.T) {
-	u := mascotCanvas(t)
+func TestOfficialIconsGDI(t *testing.T) {
+	u := iconCanvas(t)
 	pixel := gdi.NewProc("GetPixel")
 	for _, dpi := range []int{96, 144} {
 		u.dpi = dpi
-		var icons []*roleIcon
+
 		samples := map[[256]uintptr]string{}
-		check := func(name string, icon *roleIcon, size int, paint func()) {
+		check := func(name string, size int, paint func()) {
 			t.Helper()
 			u.box(0, 0, size, size, 0, u.c.surface)
 			paint()
-			if icon.handle == 0 || icon.size != u.px(size) {
+			key := iconKey{name, size}
+			before := u.icons.handles[key]
+			if before == 0 || u.icons.dpi != dpi {
 				t.Fatalf("%s: no HICON at %d DPI, size %d", name, dpi, size)
 			}
 			// Compare the displayed pixels, not file hashes or metadata.
@@ -112,41 +122,53 @@ func TestMascotIconsGDI(t *testing.T) {
 				}
 				samples[grid] = name
 			}
-			before := icon.handle
 			paint()
-			if before != icon.handle {
+			if before != u.icons.handles[key] {
 				t.Fatalf("%s replaced a cached HICON", name)
 			}
-			icons = append(icons, icon)
 		}
 		for i, name := range roleKeys {
-			check(name, &u.squids[i], 36, func() { u.roleIcon(i, 0, 0) })
+			check(name, 36, func() { u.roleIcon(i, 0, 0) })
+			check(name, 20, func() { u.drawRole(name, 0, 0, 20) })
 		}
-		for i, name := range rankNames {
-			for slot, size := range []int{36, 128, 320} {
-				check(name, &u.rankIcons[i][slot], size, func() { u.rankArt(i, 0, 0, size) })
+		for i := range rankNames {
+			for _, size := range []int{26, 36, 88, 184} {
+				check(fmt.Sprintf("rank-%d", i), size, func() { u.rankArt(i, 0, 0, size) })
 			}
 		}
-		handles := make([]uintptr, len(icons))
-		for i, icon := range icons {
-			handles[i] = icon.handle
+		handles := u.icons.handles
+		u.releaseIcons()
+		if len(u.icons.handles) != 0 {
+			t.Fatal("cache not reset after release")
 		}
-		u.releaseRoles()
-		for i, icon := range icons {
-			if *icon != (roleIcon{}) {
-				t.Fatalf("slot %d not reset after release", i)
-			}
-			if duplicate := first(user.NewProc("CopyIcon").Call(handles[i])); duplicate != 0 {
+		for key, h := range handles {
+			if duplicate := first(user.NewProc("CopyIcon").Call(h)); duplicate != 0 {
 				user.NewProc("DestroyIcon").Call(duplicate)
-				t.Fatalf("slot %d still owns a live HICON after release", i)
+				t.Fatalf("%v still owns a live HICON after release", key)
 			}
 		}
-		t.Logf("%d DPI: %d distinct icons, %d cached handles released", dpi, len(samples), len(icons))
+		t.Logf("%d DPI: %d distinct icons, %d cached handles released", dpi, len(samples), len(handles))
 	}
 }
 
-func TestMascotOutcomeRows(t *testing.T) {
-	u := mascotCanvas(t)
+func TestOfficialRoleTheme(t *testing.T) {
+	u := iconCanvas(t)
+	pixel := gdi.NewProc("GetPixel")
+	for _, c := range []palette{lightColors, darkColors, lightColors} {
+		u.c = c
+		u.box(0, 0, 36, 36, 0, c.surface)
+		u.drawRole("healer", 0, 0, 36)
+		if got := first(pixel.Call(u.dc, 18, 18)); got != uintptr(c.ink) {
+			t.Errorf("cross center = %#x, want theme ink %#x", got, c.ink)
+		}
+		if got := first(pixel.Call(u.dc, 0, 0)); got != uintptr(c.surface) {
+			t.Errorf("transparent corner = %#x, want surface %#x", got, c.surface)
+		}
+	}
+}
+
+func TestOfficialOutcomeRows(t *testing.T) {
+	u := iconCanvas(t)
 	pixel := gdi.NewProc("GetPixel")
 	for theme, colors := range map[string]palette{"light": lightColors, "dark": darkColors} {
 		u.c = colors

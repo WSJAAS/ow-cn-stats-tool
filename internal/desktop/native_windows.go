@@ -15,10 +15,9 @@ import (
 // request and deliver results back through App.post.
 type nativeUI struct {
 	galleryState
-	rankIcons     [9][3]roleIcon
+	icons         iconCache
 	records       archiveView
 	savingArchive bool
-	squids        [3]roleIcon
 	motion        miniMotion
 	animations    bool
 	miniRole      string
@@ -106,7 +105,7 @@ func (u *nativeUI) expired(err error) bool {
 }
 func (u *nativeUI) close() {
 	u.stopMotion()
-	u.releaseRoles()
+	u.releaseIcons()
 	u.records.read.stop()
 	u.cancel()
 	u.cancelPanel()

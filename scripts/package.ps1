@@ -18,6 +18,7 @@ try {
     $modules=go list -deps @buildArgs -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}' ./cmd/owstats | Sort-Object -Unique
     if($LASTEXITCODE -ne 0){throw '读取依赖失败'}
     $notice=[Collections.Generic.List[string]]::new()
+    $notice.Add([IO.File]::ReadAllText((Join-Path $root 'docs\OFFICIAL_ICONS.md')))
     $notice.Add('Go Runtime')
     $notice.Add([IO.File]::ReadAllText((Join-Path (go env GOROOT) 'LICENSE')))
     foreach($item in $modules){

@@ -9,11 +9,11 @@ import (
 )
 
 func TestRankIndex(t *testing.T) {
-	if len(rankNames) != 9 || len(rankOutfits) != len(rankNames) {
-		t.Fatal("expected all nine tiers")
+	want := [...]string{"青铜", "白银", "黄金", "白金", "翡翠", "钻石", "大师", "宗师", "英杰"}
+	if rankNames != want {
+		t.Fatalf("competitive icon order: got %v, want %v", rankNames, want)
 	}
-	costumes := map[string]bool{}
-	for i, name := range rankNames {
+	for i, name := range want {
 		if _, ok := tiers[name]; !ok {
 			t.Fatalf("missing tier color: %s", name)
 		}
@@ -22,11 +22,6 @@ func TestRankIndex(t *testing.T) {
 				t.Errorf("%q should select %d", text, i)
 			}
 		}
-		gear := rankOutfits[i].name
-		if gear == "" || costumes[gear] {
-			t.Fatalf("missing or repeated costume: %s", gear)
-		}
-		costumes[gear] = true
 	}
 	for _, text := range []string{"", "未定级", "未知", "钻石级", "白银 10", "大师 0", "宗师 6", "英杰骑士"} {
 		if rankIndex(text) != -1 {

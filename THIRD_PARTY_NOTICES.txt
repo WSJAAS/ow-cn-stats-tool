@@ -1,3 +1,12 @@
+《守望先锋》职责与竞技段位图标
+
+图标权利归暴雪娱乐及相关权利人所有。项目代码的 GPL-3.0-only 许可不授予这些图标的使用权。
+三枚职责图标来自暴雪英雄页，保留圆环和主体并由 SVG 渲染为透明 PNG。
+https://overwatch.blizzard.com/en-us/heroes/
+九枚竞技段位图标采用网易大神战绩查询工具公开配置 rankList 中的原始 PNG。
+https://s.166.net/config/ds_ow/ow_record_query_tool.json
+各文件与原图地址的对应关系见 docs/OFFICIAL_ICONS.md。
+
 Font subsets for OWStats (WOFF2)
 
 Noto Sans SC / Regular -> ReportText

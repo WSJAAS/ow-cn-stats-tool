@@ -93,7 +93,7 @@ func (u *nativeUI) drawAbout(x, y, w, h int) {
 	u.drawProductIcon(x, y+4, 56)
 	u.text(x+72, y+2, w-214, 30, -20, u.c.ink, productTitle+"    "+productVersion())
 	u.text(x+72, y+32, w-214, 26, 14, u.c.muted, edition+"   ·   Windows x64   ·   Go / Win32 / SQLite")
-	u.button("gallery", "段位图鉴", x+w-122, y+12, 122, 36, "active", func() { u.openGallery("") })
+	u.button("gallery", "段位一览", x+w-122, y+12, 122, 36, "active", func() { u.openGallery("") })
 	y0 := y + 72 + gap
 	u.box(x, y0, w, 92, 10, u.c.soft)
 	u.text(x+14, y0+8, w-28, 30, -14, u.c.ink, repositoryURL)

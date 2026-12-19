@@ -354,7 +354,7 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 		u.text(xx+43, y+36, cw-98, 28, -17, u.c.ink, r.Current)
 		if rank := rankIndex(r.Current); rank >= 0 {
 			rx := xx + cw - 54
-			hot := u.hit("rankGallery-"+roleKeys[i], "查看图鉴 · "+rankOutfits[rank].name, rx, y+37, 40, 40, func() { u.openGallery(r.Current) })
+			hot := u.hit("rankGallery-"+roleKeys[i], "段位一览 · "+r.Current, rx, y+37, 40, 40, func() { u.openGallery(r.Current) })
 			if hot {
 				u.box(rx, y+37, 40, 40, 8, u.c.tint)
 			}
