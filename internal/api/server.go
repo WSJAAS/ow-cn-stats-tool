@@ -268,8 +268,9 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 		var detail dashen.Detail
 		detail, err = client.Detail(ctx, p.ID, p.Match, p.Refresh)
 		for _, team := range [][]dashen.Participant{detail.Team, detail.Enemy} {
-			for _, v := range team {
-				remember = append(remember, v.Player)
+			for i := range team {
+				team[i].IsMe = owner != "" && team[i].ID == owner
+				remember = append(remember, team[i].Player)
 			}
 		}
 		result = detail

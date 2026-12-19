@@ -56,7 +56,11 @@ func TestPlayerProfileAndDetail(t *testing.T) {
 			if q.Get("matchId") != "abc" {
 				t.Error("场次错误")
 			}
-			return response(`{"code":0,"data":{"teamBanHeroGuids":["207165582859042820"],"teammateList":[{"bnetId":9007199254740993,"name":"星河#1200","customerToken":"opaque-1"}],"enemyList":[{"name":"星云#7788","bnetId":"745","customerToken":"enemy-secret","damageTaken":0}]}}`)
+			return response(`{"code":0,"data":{"teamBanHeroGuids":["207165582859042820"],"teammateList":[
+				{"bnetId":9007199254740993,"name":"星河#1200","customerToken":"opaque-1","finalHit":0,"friendBnetIds":["745",0,9007199254740993,"999999"]},
+				{"bnetId":"234","name":"友方#2222","friendBnetIds":[9007199254740993,"9007199254740993","345"],"finalHit":"7"},
+				{"bnetId":"345","name":"路人#2222","friendBnetIds":[]}
+			],"enemyList":[{"name":"星云#7788","bnetId":"745","customerToken":"enemy-secret","damageTaken":0,"finalHit":4,"friendBnetIds":["234"]}]}}`)
 		}
 		t.Error("意外请求", path)
 		return response("{}")
@@ -77,12 +81,18 @@ func TestPlayerProfileAndDetail(t *testing.T) {
 	if e != nil || len(info.Enemy) != 1 || info.Enemy[0].ID != "745" || info.Bans[0] != "天使" {
 		t.Fatal(info, e)
 	}
+	if len(info.Team) != 3 || info.Team[0].FinalHit != "0" || info.Team[1].FinalHit != "7" || info.Team[2].FinalHit != "" || info.Enemy[0].FinalHit != "4" {
+		t.Fatal("最后一击需区分数字、字符串、零与缺失")
+	}
+	if strings.Join(info.Team[0].PartyWith, ",") != "234" || strings.Join(info.Team[1].PartyWith, ",") != "9007199254740993,345" || len(info.Enemy[0].PartyWith) != 0 {
+		t.Fatal("只接纳同队直接关系，去重并兼容单向记录")
+	}
 	_, e = api.Detail(ctx, profile.Player.ID, "abc", false)
 	if e != nil || calls != 5 {
 		t.Fatal("重复请求未缓存", calls, e)
 	}
 	out, _ := json.Marshal([]any{profile, rows, info})
-	for _, s := range []string{"opaque-1", "enemy-secret", account.Token, account.Role, "customerToken"} {
+	for _, s := range []string{"opaque-1", "enemy-secret", account.Token, account.Role, "customerToken", "friendBnetIds", "999999"} {
 		if strings.Contains(string(out), s) {
 			t.Error("返回中含敏感值")
 		}

@@ -45,7 +45,6 @@ func TestAuthorizedAccount(t *testing.T) {
 		t.Fatal("本人资料", dashen.Outcome(e))
 	}
 	t.Logf("本人ID一致=%t 角色=%d 英雄=%d", profile.Player.ID == c.Role, len(profile.Roles), len(profile.Heroes))
-	var detailDone bool
 	for _, mode := range []string{"sport", "leisure"} {
 		rows, e := api.Matches(ctx, profile.Player.ID, mode, 1, false)
 		if e != nil {
@@ -53,14 +52,30 @@ func TestAuthorizedAccount(t *testing.T) {
 			continue
 		}
 		t.Logf("%s 对局数=%d", mode, len(rows))
-		if len(rows) > 0 && !detailDone {
+		if len(rows) > 0 {
 			info, e := api.Detail(ctx, profile.Player.ID, rows[0].ID, false)
 			if e != nil {
 				t.Error("单局", dashen.Outcome(e))
 				continue
 			}
-			t.Logf("单局人数=%d+%d", len(info.Team), len(info.Enemy))
-			detailDone = true
+			hits, linked, self := 0, 0, 0
+			for _, side := range [][]dashen.Participant{info.Team, info.Enemy} {
+				for _, p := range side {
+					if p.FinalHit != "" {
+						hits++
+					}
+					if len(p.PartyWith) > 0 {
+						linked++
+					}
+					if p.ID == profile.Player.ID {
+						self++
+					}
+				}
+			}
+			t.Logf("%s 单局人数=%d+%d 本人匹配=%d 最后一击有值=%d 有同队关联=%d", mode, len(info.Team), len(info.Enemy), self, hits, linked)
+			if self != 1 || hits == 0 {
+				t.Error("该局未能唯一识别本人或未取得最后一击")
+			}
 		}
 	}
 }

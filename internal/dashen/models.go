@@ -73,6 +73,7 @@ type Stats struct {
 	Hero     string `json:"hero"`
 	Rank     string `json:"rank"`
 	Kill     string `json:"kill"`
+	FinalHit string `json:"finalHit"`
 	Assist   string `json:"assist"`
 	Death    string `json:"death"`
 	Damage   string `json:"damage"`
@@ -94,6 +95,8 @@ type Match struct {
 type Participant struct {
 	store.Player
 	Stats
+	IsMe      bool     `json:"isMe,omitempty"`
+	PartyWith []string `json:"partyWith,omitempty"`
 }
 type Detail struct {
 	Match
@@ -150,7 +153,12 @@ func (c *Catalog) summary(card, count object) Profile {
 	return p
 }
 func (c *Catalog) stats(v object) Stats {
-	return Stats{c.named(v, "hero"), rank(v.obj("rankInfo")), v.str("kill"), v.str("assist"), v.str("death"), v.str("heroDamage", "damage"), v.str("cure", "healing"), v.str("resistDamage"), v.str("damageTaken"), v.str("healingTaken")}
+	return Stats{
+		Hero: c.named(v, "hero"), Rank: rank(v.obj("rankInfo")),
+		Kill: v.str("kill"), Assist: v.str("assist"), Death: v.str("death"), FinalHit: v.str("finalHit"),
+		Damage: v.str("heroDamage", "damage"), Heal: v.str("cure", "healing"), Resist: v.str("resistDamage"),
+		Taken: v.str("damageTaken"), Received: v.str("healingTaken"),
+	}
 }
 func (c *Catalog) match(v object) Match {
 	result := map[string]string{"-1": "负", "1": "胜", "0": "平"}[v.str("matchRet")]

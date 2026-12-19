@@ -317,7 +317,12 @@ export function filterMatches(rows = [], filter = {}) {
   return out
 }
 
+export function partyNames(player, roster) {
+  return roster.filter(v => v.name && player.partyWith?.includes(v.id)).map(v => v.name)
+}
+
 export const DETAIL_METRICS = [
+  { key: 'finalHit', label: '最后一击' },
   { key: 'damage', label: '伤害' },
   { key: 'heal', label: '治疗' },
   { key: 'resist', label: '抵挡' },
@@ -330,7 +335,7 @@ export function analyzeDetail(info) {
   const enemy = Array.isArray(info?.enemy) ? info.enemy : []
   const sumTeam = list => {
     const totals = {}
-    for (const key of ['kill', 'assist', 'death', 'damage', 'heal', 'resist']) {
+    for (const key of ['kill', 'assist', 'death', 'finalHit', 'damage', 'heal', 'resist']) {
       const values = list.map(p => parseNum(p?.[key]))
       totals[key] = values.length && !values.includes(null) ? values.reduce((sum, n) => sum + n, 0) : null
     }

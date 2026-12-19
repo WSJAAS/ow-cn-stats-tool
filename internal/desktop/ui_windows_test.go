@@ -59,7 +59,7 @@ func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
 		value = list
 	case "queryMatchInfo":
 		names := []string{"北港夜航#12567", "海上来风#8282", "蓝色信号#6755", "晚风#8878", "橘子汽水#9973", "山茶花#3423", "青柠#3382", "山间有雾#3018", "雁回#3389", "醒着的星#5060"}
-		var players []any
+		var players []map[string]any
 		for i, n := range names {
 			p := fmt.Sprint(40000 + i)
 			tok := "peer"
@@ -69,8 +69,9 @@ func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
 			} else if i == 1 {
 				p = "45678"
 			}
-			players = append(players, map[string]any{"bnetId": p, "customerToken": tok, "name": n, "heroName": []string{"天使", "猎空", "雾子", "莱因哈特", "半藏"}[i%5], "heroDamage": 3921 + i*751, "kill": 15 + i, "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465, "damageTaken": 4721, "healingTaken": 3629, "rankInfo": map[string]any{"rankName": "Diamond", "rankSubTier": 3}})
+			players = append(players, map[string]any{"bnetId": p, "customerToken": tok, "name": n, "heroName": []string{"天使", "猎空", "雾子", "莱因哈特", "半藏"}[i%5], "heroDamage": 3921 + i*751, "kill": 15 + i, "finalHit": []int{0, 12, 3, 5, 7, 4, 8, 1, 6, 10}[i], "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465, "damageTaken": 4721, "healingTaken": 3629, "rankInfo": map[string]any{"rankName": "Diamond", "rankSubTier": 3}})
 		}
+		players[1]["friendBnetIds"] = []int{12345, 40002}
 		value = map[string]any{"mapName": "国王大道", "matchRet": 1, "gameTimeSec": 804, "teamScore": 3, "opponentScore": 2, "teammateList": players[:5], "enemyList": players[5:], "teamBanHeroGuids": []string{"207165582859042819"}}
 	default:
 		return nil, errors.New("测试未授权的接口")
@@ -186,20 +187,34 @@ func TestDesktopWorkflow(t *testing.T) {
 			"js:document.querySelector('[data-act=\"matchResult\"][data-val=\"all\"]').click()",
 			"wait:document.querySelectorAll('button.matchRow').length===9",
 			"click:detail", "wait:document.querySelectorAll('#score tbody tr').length===10 && document.activeElement?.id==='scoreTitle'",
+			"assert:document.querySelector('#score .self .playerBadge')?.textContent==='我' && document.querySelector('#score .self .metricVal')?.textContent==='0'",
+			"assert:document.querySelectorAll('#score .partyBadge').length===1 && document.querySelector('#score .party .playerLink')?.textContent.includes('海上来风')",
+			"assert:document.querySelectorAll('#score [data-sort=finalHit]').length===2 && document.querySelectorAll('#score .metricVal').length===60",
+			"js:document.querySelector('#score [data-sort=finalHit]').click()",
+			"assert:document.querySelector('#score tbody tr')?.classList.contains('party') && document.querySelector('#score tbody tr .metricVal')?.textContent.includes('12')",
+			"js:document.querySelector('#score [data-sort=finalHit]').click()",
+			"assert:document.querySelector('#score tbody tr')?.classList.contains('self')",
 			"js:document.querySelector('#score [data-sort=\"damage\"]').click()",
 			"wait:document.querySelector('#score th[aria-sort=\"descending\"]') && document.querySelector('#score tbody tr td')?.textContent.includes('橘子汽水')",
 			"js:document.querySelector('#score [data-sort=\"damage\"]').click()",
 			"js:document.querySelector('#score [data-sort=\"damage\"]').click()",
 			"shot:detail",
 			"js:document.querySelector('#score [data-sort=\"heal\"]').click()",
-			"click:chain", "wait:document.querySelector('.player h1')?.textContent.includes('海上来风')",
+			"click:chain", "wait:document.querySelector('.player h1')?.textContent.includes('海上来风') && document.querySelector('button.matchRow') && document.querySelector('#progress').hidden",
+			"assert:!document.querySelector('.matchFacts')",
+			"click:detail", "wait:document.querySelector('#score').open",
+			"assert:document.querySelector('#score .self .playerLink')?.textContent.includes('北港夜航') && document.querySelector('.subject .playerBadge')?.textContent==='查看中' && document.querySelector('.subject .partyBadge')",
+			"shot:party-peer", "click:scoreClose",
+			"assert:document.querySelector('.matchFacts')?.textContent.includes('最后一击 12') && document.querySelector('.matchFacts')?.textContent.includes('蓝色信号')",
 			"click:back", "wait:document.querySelector('#score').open", "assert:document.querySelector('#score th[aria-sort=\"descending\"] [data-sort=\"heal\"]')", "click:scoreClose",
+			"assert:document.querySelectorAll('.matchFacts').length===1 && document.querySelector('.matchFacts')?.textContent.includes('最后一击 0') && document.querySelector('.matchFacts')?.textContent.includes('海上来风') && !document.querySelector('.matchFacts')?.textContent.includes('蓝色信号')",
 			"click:settings", "wait:document.activeElement?.id==='panelTitle' && !!document.querySelector('#selScale')",
 			"click:check", "wait:document.querySelector('#formInfo')?.textContent.includes('有效') && !document.querySelector('#formError')?.textContent",
 			"js:document.querySelector('#selTheme').value='dark';document.querySelector('#selScale').value='large';document.querySelector('#settingsForm').requestSubmit()",
 			"wait:document.documentElement.dataset.theme==='dark' && document.documentElement.dataset.scale==='large'",
 			"click:settings", "js:document.querySelector('#selScale').value='auto';document.querySelector('#settingsForm').requestSubmit()",
 			"wait:document.documentElement.dataset.scale==='auto'", "js:document.getElementById('toast').hidden=true", "shot:dark",
+			"click:detail", "wait:document.querySelector('#score').open", "shot:party-dark", "click:scoreClose",
 			"click:mini", "wait:document.body.classList.contains('mini') && !!document.querySelector('#resize svg')", "shot:mini",
 			"wait:document.querySelector('#miniBody').scrollHeight<=document.querySelector('#miniBody').clientHeight",
 			"js:document.querySelector('.miniMode').click()", "wait:document.querySelector('.miniMode').textContent==='休闲'",
@@ -215,6 +230,31 @@ func TestDesktopWorkflow(t *testing.T) {
 			"click:settings", "click:logout", "click:logoutYes", "wait:document.querySelector('.welcome')",
 		}
 		return runSteps(a, steps...)
+	})
+}
+
+func TestCompactScore(t *testing.T) {
+	nativeRun(t, web.Files, mockReports{}, func(a *App) error {
+		if err := onUI(a, func() error {
+			r := bounds(a.hwnd)
+			r.Right = r.Left + scale(720, dpiOf(a.hwnd))
+			r.Bottom = r.Top + scale(520, dpiOf(a.hwnd))
+			relocate(a.hwnd, r, 0)
+			return nil
+		}); err != nil {
+			return err
+		}
+		return runSteps(a,
+			"wait:innerWidth===720 && document.querySelector('.welcome')", "click:manual",
+			"js:document.querySelector('#role').value='12345';document.querySelector('#token').value='fixture';document.querySelector('#authForm').requestSubmit()",
+			"wait:document.querySelector('button.matchRow')", "click:detail", "wait:document.querySelector('#score').open",
+			"shot:party-compact",
+			"assert:[...document.querySelectorAll('#score .tableWrap,#score .metricVal,#score .identity')].every(el=>el.scrollWidth<=el.clientWidth)",
+			"js:document.querySelector('#score .dialogBody').scrollTop=1000;document.querySelectorAll('#score [data-sort=finalHit]')[1].click()",
+			"assert:document.querySelector('#score .dialogBody').scrollTop>0 && document.activeElement===document.querySelectorAll('#score [data-sort=finalHit]')[1]",
+			"assert:document.querySelectorAll('#score tbody')[1].querySelector('tr .metricVal').textContent==='10'",
+			"shot:party-compact-sorted",
+		)
 	})
 }
 
@@ -264,7 +304,7 @@ func TestLateResponses(t *testing.T) {
 			"js:document.querySelector('[data-mode=leisure]').click()",
 			"wait:document.querySelector('[data-mode=leisure].active')",
 			"js:releaseResponse()", "wait:document.querySelector('#progress').hidden",
-			"assert:!document.querySelector('#score').open",
+			"assert:!document.querySelector('#score').open && !document.querySelector('.matchFacts')",
 		}},
 		{"cancel-chain", []string{
 			"click:detail", "wait:document.querySelector('#score').open",

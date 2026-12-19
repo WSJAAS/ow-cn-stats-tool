@@ -108,6 +108,7 @@ func TestOfflineRestoreExpireAndSignOut(t *testing.T) {
 	call("profile", `{"name":"星河#1234"}`, 200, "星河#1234")
 	call("matches", `{"id":"987","mode":"sport","page":1}`, 200, "[]")
 	call("detail", `{"id":"987","match":"123"}`, 200, "小蓝#2222")
+	call("detail", `{"id":"987","match":"123"}`, 200, `"isMe":true`)
 	call("annotate", `{"id":"987","note":"主坦","favorite":true}`, 200, "主坦")
 	call("suggest", `{"name":"小蓝"}`, 200, "小蓝#2222")
 	call("suggest", `{"name":"主坦"}`, 200, "星河#1234")
@@ -115,6 +116,11 @@ func TestOfflineRestoreExpireAndSignOut(t *testing.T) {
 	call("status", "{}", 200, `"signedIn":true`)
 	call("profile", `{"self":true}`, 200, "星河#1234")
 	call("profile", `{"name":"小蓝#2222"}`, 200, "小蓝#2222")
+	detail := request(h, "detail", origin, secret, `{"id":"654","match":"123"}`)
+	var board dashen.Detail
+	if json.Unmarshal(detail.Body.Bytes(), &board) != nil || len(board.Team) != 1 || len(board.Enemy) != 1 || !board.Team[0].IsMe || board.Enemy[0].IsMe {
+		t.Fatal("查他人时不能把所查玩家当成本机登录者")
+	}
 	state.Store(1)
 	call("check", "{}", 503, "网络")
 	call("status", "{}", 200, `"signedIn":true`)

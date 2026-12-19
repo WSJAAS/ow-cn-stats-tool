@@ -3,6 +3,7 @@ package dashen
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -104,14 +105,6 @@ func (c *Client) Detail(ctx context.Context, id, matchID string, refresh bool) (
 	if e != nil {
 		return Detail{}, e
 	}
-	team := func(key string) []Participant {
-		out := []Participant{}
-		for _, v := range data.items(key) {
-			c.remember(v)
-			out = append(out, Participant{v.player(), c.catalog.stats(v)})
-		}
-		return out
-	}
 	bans := func(key string) []string {
 		names := []string{}
 		for _, v := range data.array(key) {
@@ -121,10 +114,45 @@ func (c *Client) Detail(ctx context.Context, id, matchID string, refresh bool) (
 		}
 		return names
 	}
-	d := Detail{c.catalog.match(data), team("teammateList"), team("enemyList"), bans("teamBanHeroGuids"), bans("enemyBanHeroGuids")}
+	d := Detail{
+		Match:     c.catalog.match(data),
+		Team:      c.participants(data.items("teammateList")),
+		Enemy:     c.participants(data.items("enemyList")),
+		Bans:      bans("teamBanHeroGuids"),
+		EnemyBans: bans("enemyBanHeroGuids"),
+	}
 	d.ID = matchID
 	if len(d.Team)+len(d.Enemy) == 0 {
 		return Detail{}, ErrEmpty
 	}
 	return d, nil
+}
+
+// Keep only direct pairs on the same side. Either participant can supply the link.
+func (c *Client) participants(rows []object) []Participant {
+	team := make([]Participant, len(rows))
+	byID := make(map[string]int, len(rows))
+	for i, row := range rows {
+		c.remember(row)
+		team[i] = Participant{Player: row.player(), Stats: c.catalog.stats(row)}
+		if id := team[i].ID; id != "" && id != "0" {
+			byID[id] = i
+		}
+	}
+	for i, row := range rows {
+		id := team[i].ID
+		if _, ok := byID[id]; !ok {
+			continue
+		}
+		for _, raw := range row.array("friendBnetIds") {
+			other := str(raw)
+			j, ok := byID[other]
+			if !ok || other == id || slices.Contains(team[i].PartyWith, other) {
+				continue
+			}
+			team[i].PartyWith = append(team[i].PartyWith, other)
+			team[j].PartyWith = append(team[j].PartyWith, id)
+		}
+	}
+	return team
 }

@@ -11,6 +11,7 @@ import {
   filterLogs,
   formatLogLine,
   isSamePlayer,
+  partyNames,
 } from './format.js'
 import {
   iconBtn,
@@ -369,13 +370,15 @@ function renderAll() {
   renderLibrary()
 }
 
-function renderScore(preserveFocusSelector = '') {
+function renderScore(sortButton = null) {
   if (!state.detail) return
   const dlg = $('score')
   const wasOpen = dlg.open
+  const scroll = dlg.querySelector('.dialogBody')?.scrollTop || 0
+  const sortIndex = sortButton ? [...dlg.querySelectorAll('.sortBtn')].indexOf(sortButton) : -1
   dlg.innerHTML = renderScoreDialog({
     info: state.detail,
-    selfId: state.current?.player?.id || '',
+    subjectId: state.current?.player?.id || '',
     sortState: state.scoreSort,
     chainBusyId: state.busy.chainId,
     detailError: state.errors.detail,
@@ -385,8 +388,9 @@ function renderScore(preserveFocusSelector = '') {
     dlg.showModal()
     syncTopOverlays()
     $('scoreTitle')?.focus({ preventScroll: true })
-  } else if (preserveFocusSelector) {
-    dlg.querySelector(preserveFocusSelector)?.focus({ preventScroll: true })
+  } else {
+    dlg.querySelector('.dialogBody').scrollTop = scroll
+    if (sortIndex >= 0) dlg.querySelectorAll('.sortBtn')[sortIndex]?.focus({ preventScroll: true })
   }
 }
 
@@ -546,6 +550,14 @@ async function showDetail(index) {
   try {
     const info = await api('detail', { id: ownerId, match: m.id })
     if (token !== state.tokens.detail || state.current?.player?.id !== ownerId || state.ui.mini) return
+    const roster = [...(info.team || []), ...(info.enemy || [])]
+    const subject = roster.find(v => v.id && v.id === ownerId)
+    if (subject) {
+      m.finalHit = subject.finalHit
+      m.partyNames = partyNames(subject, roster)
+      renderMatches()
+      $('matches').querySelector('button[data-index="' + index + '"]')?.focus({ preventScroll: true })
+    }
     state.detail = info
     state.scoreSort = { key: '', dir: 'desc' }
     state.errors.detail = ''
@@ -1004,7 +1016,7 @@ async function handleAction(el) {
       } else {
         state.scoreSort = { key: nextKey, dir: 'desc' }
       }
-      renderScore('button[data-sort="' + nextKey + '"]')
+      renderScore(el)
       break
     }
     case 'next':

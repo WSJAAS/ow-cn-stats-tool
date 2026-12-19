@@ -118,7 +118,7 @@ test('单局明细团队汇总、全场峰值与多列排序', () => {
   assert.equal(analyzeDetail(tieDetail).uniquePeaks.damage, 0)
   const twoLeaders = { team: [{ damage: 8 }, { damage: 8 }], enemy: [{ damage: 2 }] }
   assert.equal(analyzeDetail(twoLeaders).uniquePeaks.damage, 0)
-  assert.doesNotMatch(renderScoreDialog({ info: twoLeaders, selfId: 'self', sortState: { key: '' } }), /全场最高/)
+  assert.doesNotMatch(renderScoreDialog({ info: twoLeaders, subjectId: 'self', sortState: { key: '' } }), /全场最高/)
 
   assert.equal(kdaRatio('5', '25', '2'), 15)
   const byDmg = sortParticipants(detail.team, 'damage', 'desc')
@@ -127,20 +127,62 @@ test('单局明细团队汇总、全场峰值与多列排序', () => {
   assert.equal(byKdaAsc[0].id, '2')
 })
 
+test('本人、查看中的玩家、直接开黑队友按身份标记，排序不改变关系', () => {
+  const team = [
+    { id: '1', name: '同名#1111', isMe: true, partyWith: ['2'], finalHit: '0' },
+    { id: '2', name: '海风#2222', partyWith: ['1', '3'], finalHit: '12' },
+    { id: '3', name: '同名#3333', partyWith: ['2'], finalHit: '3' },
+  ]
+  const enemy = [{ id: '4', name: '海风#4444', finalHit: '9' }]
+  const sortState = { key: 'finalHit', dir: 'desc' }
+  const info = { team, enemy }
+  const { totals, uniquePeaks } = analyzeDetail(info)
+  assert.equal(totals.team.finalHit, 15)
+  assert.equal(totals.enemy.finalHit, 9)
+  assert.equal(uniquePeaks.finalHit, 12)
+  assert.deepEqual(sortParticipants(team, 'finalHit', 'desc').map(p => p.id), ['2', '3', '1'])
+  const peer = renderScoreDialog({ info, subjectId: '2', sortState })
+  assert.equal(peer.match(/data-sort="finalHit">最后一击 ↓/g)?.length, 2)
+  assert.equal(peer.match(/>我<\//g)?.length, 1)
+  assert.equal(peer.match(/>开黑<\//g)?.length, 1)
+  assert.match(peer, /与我开黑/)
+  assert.match(peer, /title="海风#2222\n开黑队友 同名#1111、同名#3333"/)
+  assert.match(peer, /title="同名#1111\n开黑队友 海风#2222"/)
+  assert.match(peer, />查看中</)
+  assert.match(peer, /data-act="chain"[^>]*data-id="1"/)
+  assert.doesNotMatch(peer, /data-act="chain"[^>]*data-id="2"/)
+  const own = renderScoreDialog({ info, subjectId: '1', sortState })
+  assert.match(own, />我</)
+  assert.doesNotMatch(own, />查看中</)
+  const other = renderScoreDialog({ info: { team: team.slice(1), enemy }, subjectId: '2', sortState })
+  assert.doesNotMatch(other, />我<|与我开黑|单排/)
+  assert.match(other, /与当前查看的玩家开黑/)
+  assert.equal(other.match(/>开黑<\//g)?.length, 1)
+  const opposite = renderScoreDialog({ info: { team: enemy, enemy: team }, subjectId: '4', sortState })
+  assert.equal(opposite.match(/>开黑<\//g)?.length, 1)
+  assert.match(opposite, /<strong>查看方 · 1 人<\/strong>/)
+  assert.match(opposite, /<strong>我方 · 3 人<\/strong>/)
+  const absent = renderScoreDialog({ info: { team: [{}, {}], enemy: [] }, subjectId: '', sortState })
+  assert.doesNotMatch(absent, />我<|>查看中<|>开黑<|单排/)
+})
+
 test('记分板不把缺失值当零，也不把局部小计当团队总计', () => {
   const info = {
-    team: [{ kill: '0', damage: '', heal: '30' }, { kill: '0', damage: null, heal: '' }],
+    team: [{ kill: '0', damage: '', heal: '30', finalHit: '' }, { kill: '0', damage: null, heal: '', finalHit: 0 }],
     enemy: [{ kill: '5', damage: '150', heal: '10' }],
   }
   const { totals } = analyzeDetail(info)
   assert.equal(totals.team.damage, null)
   assert.equal(totals.team.heal, null)
   assert.equal(totals.team.kill, 0)
+  assert.equal(totals.team.finalHit, null)
+  assert.equal(analyzeDetail(info).uniquePeaks.finalHit, 0)
+  assert.equal(sortParticipants(info.team, 'finalHit', 'asc')[0].finalHit, 0)
   assert.equal(analyzeDetail({ team: [] }).totals.team.damage, null)
-  const html = renderScoreDialog({ info, selfId: 'self', sortState: { key: '' } })
+  const html = renderScoreDialog({ info, subjectId: 'self', sortState: { key: '' } })
   assert.match(html, /0 击杀 · — 伤害 · — 治疗/)
-  assert.doesNotMatch(html, /我方(伤害|治疗)占比/)
-  assert.match(html, /我方击杀占比 0%/)
+  assert.doesNotMatch(html, /查看方(伤害|治疗|最后一击)占比/)
+  assert.match(html, /查看方击杀占比 0%/)
   assert.doesNotMatch(html, /全场最高/)
 })
 
@@ -185,6 +227,8 @@ test('视图层零内联样式、转义恶意文本且增强数据完整呈现',
     { id: 'm1', map: '国王大道', result: '胜', hero: '天使', home: '3', away: '2', begin: 1797603300000, duration: '804', kill: '10', assist: '20', death: '2', damage: '3000', heal: '11000', resist: '0' },
     { id: 'm2', map: '多拉多', result: '负', hero: '猎空', home: '1', away: '2', begin: 1797600000000, duration: '610', kill: '18', assist: '4', death: '6', damage: '9800', heal: '0', resist: '0' },
   ]
+  matches[0].partyNames = [xss]
+  matches[0].finalHit = '0'
   const htmlOutputs = [
     renderMainView({ account: { signedIn: true, name: xss, notice: '' }, current: profile, stack: [], profileError: '', favBusy: false }),
     renderMatchesSection({ matches, mode: 'sport', page: 1, pageEnd: false, listBusy: false, listError: '', filter: { result: 'all', hero: '' } }),
@@ -197,7 +241,7 @@ test('视图层零内联样式、转义恶意文本且增强数据完整呈现',
     renderLogsContent({ entries: [{ session: 'a', step: 'diagnostics', result: 'cached', at: '2026-12-19T01:00:00Z' }], session: 'a' }, 'current').rowsHtml,
     renderScoreDialog({
       info: { map: '国王大道', result: '胜', home: '3', away: '2', duration: '804.4', team: [{ id: '1', name: xss, hero: '天使', rank: '钻石 2', kill: '5', assist: '20', death: '2', damage: '1000', heal: '12000', resist: '0', taken: '1000', received: '1000' }], enemy: [], bans: ['猎空'], enemyBans: [] },
-      selfId: '1',
+      subjectId: '1',
       sortState: { key: 'heal', dir: 'desc' },
     }),
   ]
@@ -211,6 +255,8 @@ test('视图层零内联样式、转义恶意文本且增强数据完整呈现',
   // 常用英雄直接展示胜率，空态隐藏筛选栏，记分板呈现团队对比和排序
   assert.match(htmlOutputs[0], /62\.5%/)
   assert.match(htmlOutputs[1], /trendBar/)
+  assert.match(htmlOutputs[1], /最后一击 0.*开黑队友 &lt;img/)
+  assert.equal(htmlOutputs[1].match(/class="matchFacts/g)?.length, 1)
   assert.match(htmlOutputs[1], /13′24″/)
   assert.equal(htmlOutputs[2].includes('trendBar'), false)
   assert.match(htmlOutputs[9], /teamCompare/)

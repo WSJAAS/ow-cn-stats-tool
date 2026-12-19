@@ -271,6 +271,7 @@ main{flex:1;min-width:0;overflow:auto;padding:20px 23px 28px;outline:none}
 .matchRow .num{text-align:right}
 .matchRow .resistNum{padding-right:6px}
 .matchRow small{font-size:11px;display:block;line-height:1.5}
+.matchRow .matchFacts{grid-column:1/-1;color:var(--mid);padding-left:3px}
 .matchRow .map{font-weight:600}
 .matchRow>svg{color:var(--sub)}
 .matchRow>span{overflow:hidden}
@@ -311,7 +312,7 @@ dialog .helpBox{display:flex;gap:10px;align-items:flex-start;border-radius:10px;
 /* Scoreboard modal */
 #score{width:min(1040px,calc(100vw - 32px))}
 #score .dialogBody{gap:13px;padding:14px 18px 18px}
-.teamCompare{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:10px 12px;border-radius:10px;background:var(--bg)}
+.teamCompare{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px 24px;padding:10px 12px;border-radius:10px;background:var(--bg)}
 .cmpItem{display:grid;gap:5px}
 .cmpNums{display:flex;align-items:baseline;justify-content:space-between;font-size:12px}
 .cmpNums span{font-size:11px;color:var(--sub)}
@@ -325,20 +326,33 @@ dialog .helpBox{display:flex;gap:10px;align-items:flex-start;border-radius:10px;
 .banList{margin-left:auto;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .banChip{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--quiet);color:var(--mid)}
 .tableWrap{overflow:auto}
-table{border-collapse:collapse;font-size:12px;min-width:650px;width:100%;white-space:nowrap}
+table{border-collapse:collapse;table-layout:fixed;font-size:12px;min-width:630px;width:100%;white-space:nowrap}
+th:first-child{width:21%}
+th:nth-child(2){width:10%}
+th.colRank{width:8.5%}
+th:nth-child(4){width:11%}
+th:nth-child(5){width:9.5%}
 td,th{padding:6px 7px;text-align:right}
 th{background:var(--bg);font-size:11px;color:var(--sub);font-weight:500}
 td{border-bottom:1px solid var(--edge)}
 td:first-child,th:first-child,td:nth-child(2),th:nth-child(2),.colRank{text-align:left}
 .sortBtn{padding:2px 4px;margin:-2px -4px;font-size:11px;color:var(--sub);font-weight:500}
 .sortBtn.sorted{color:var(--blue);font-weight:600}
-.playerCell{max-width:182px}
+.playerCell,td:nth-child(2),td.colRank{overflow:hidden;text-overflow:ellipsis}
+.identity{display:flex;align-items:center;gap:4px;min-width:0}
+.playerBadge,.partyBadge{flex:none;padding:1px 5px;border-radius:5px;font-size:11px;font-weight:600}
+.playerBadge{background:var(--accent);color:var(--on)}
+.partyBadge{background:var(--win-bg);color:var(--win)}
 .playerLink,.playerPlain{display:block;max-width:172px;overflow:hidden;text-overflow:ellipsis;padding:2px 4px;border-radius:5px;font-size:12px}
 .playerLink{color:var(--blue);text-align:left;width:fit-content}
 .playerPlain{color:var(--text);font-weight:600}
 .rankDot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--rank,#8597af);margin-right:5px;vertical-align:middle}
 tr.self{background:var(--tint)}
-.metricTd{min-width:66px}
+tr.self .playerCell{box-shadow:inset 3px 0 var(--accent)}
+tr.subject{background:var(--quiet)}
+tr.subject .playerBadge{background:var(--surface);color:var(--blue)}
+tr.party{background:color-mix(in srgb,var(--win-bg) 45%,var(--surface-raised))}
+tr.party .playerCell{box-shadow:inset 3px 0 var(--win)}
 .metricVal{display:block;line-height:1.35}
 .metricTd.isTop .metricVal{font-weight:700;color:var(--text)}
 .topMark{font-style:normal;font-size:10px;color:#d6971c;margin-right:2px}
@@ -422,6 +436,12 @@ body.mini{--bar:42px;--fs:13.5px;font-size:var(--fs);background:var(--surface)}
   .rankRow strong{font-size:15px}
   .emblem{width:25px;height:29px}
   .matchRow{grid-template-columns:minmax(122px,1.7fr) minmax(58px,1fr) minmax(84px,1.05fr) repeat(3,minmax(42px,.78fr)) 13px;gap:5px;padding:9px 11px;font-size:12px}
+  #score .dialogBody{padding-inline:10px}
+  td,th{padding-inline:3px}
+  .metricTd{padding-inline:2px}
+  .sortBtn{padding-inline:3px;margin-inline:-3px}
+  .identity{gap:2px}
+  .playerBadge,.partyBadge{padding-inline:3px}
   .summary{padding:14px}
   .scene{padding:25px;min-height:220px}
   .guideItem .example{display:none}
@@ -444,10 +464,13 @@ body.mini{--bar:42px;--fs:13.5px;font-size:var(--fs);background:var(--surface)}
   .scene:after{background:linear-gradient(90deg,#132852 0%,#132852df 42%,#13285218 100%)}
 }
 @media(max-width:760px){
+  table,.playerLink,.playerPlain{font-size:11px}
+  .rankDot{width:5px;height:5px;margin-right:3px}
+  .topMark{font-size:9px;margin-right:1px}
   .scanFoot{padding:0 9px;gap:4px}
   .scanFoot>span:first-child{display:none}
   .scanFoot button{padding:5px 6px}
-  .teamCompare{grid-template-columns:1fr}
+  .teamCompare{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:730px){
   .brand{width:auto}
