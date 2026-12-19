@@ -92,8 +92,8 @@ func TestReportRefreshPagingAndMini(t *testing.T) {
 		t.Fatal("same-player refresh dropped filters or mode")
 	}
 	s.setMatches("leisure", 2, []dashen.Match{{ID: "g"}})
-	if s.result != "" || s.hero != "" || len(s.recent) != 5 || s.recent[4].ID != "e" {
-		t.Fatal("page change must clear filters and retain the first five matches for mini")
+	if s.result != "" || s.hero != "" || len(s.recent) != len(matches) || s.recent[5].ID != "f" {
+		t.Fatal("page change must clear filters and retain the full first page for role selection")
 	}
 	s.hero = "猎空"
 	if s.setMatches("leisure", 3, nil) || !s.end || s.page != 2 || s.rows[0].ID != "g" || s.hero != "猎空" {

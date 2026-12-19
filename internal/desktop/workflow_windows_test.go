@@ -253,13 +253,13 @@ func TestWin32Workflow(t *testing.T) {
 		if e := click("mini"); e != nil {
 			return e
 		}
-		if e := nativeWait(a, "mini", func(u *nativeUI) bool { return u.a.mini && len(u.recent) == 5 }); e != nil {
+		if e := nativeWait(a, "mini", func(u *nativeUI) bool { return u.a.mini && !u.motion.armed && len(u.miniMatches()) == 3 }); e != nil {
 			return e
 		}
 		if e := shot("mini"); e != nil {
 			return e
 		}
-		if e := click("miniMode"); e != nil {
+		if e := click("miniMode-leisure"); e != nil {
 			return e
 		}
 		if e := nativeWait(a, "mini mode", func(u *nativeUI) bool { return u.mode == "leisure" && u.rows[0].pending }); e != nil {

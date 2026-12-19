@@ -603,7 +603,7 @@ func (u *nativeUI) drawScore(w, h int) {
 	if title == "" {
 		title = "单局明细"
 	}
-	u.text(x+40, 0, bodyW-240, head, -19, u.c.ink, title+"　"+matchScore(d.Match))
+	u.text(x+40, 0, bodyW-240, head, -19, u.c.ink, title+"　"+matchScore(d.Match)+"　·　"+modeLabel(u.mode))
 	status := matchDuration(d.Duration)
 	if u.chainBusy {
 		status = "正在读取玩家…"
@@ -627,7 +627,7 @@ func (u *nativeUI) drawScore(w, h int) {
 	}
 	players := len(d.Team) + len(d.Enemy)
 	minRow := 36
-	if scoreColumnsFor(bodyW-24).rank == 0 {
+	if u.mode != "leisure" && scoreColumnsFor(bodyW-24).rank == 0 {
 		minRow = 43
 	}
 	rowH := max(minRow, min(46, (height-total)/max(1, players)))
@@ -717,9 +717,13 @@ func (u *nativeUI) drawScoreTeam(x, y, w, rowH int, side scoreSide, a scoreAnaly
 	y += 34
 	u.box(x-4, y, w+8, 28, 6, u.c.soft)
 	cols := scoreColumnsFor(w)
+	if u.mode == "leisure" {
+		cols.hero += cols.rank
+		cols.rank = 0
+	}
 	u.text(x+4, y, cols.name-4, 28, 12, u.c.muted, "玩家")
 	heroLabel := "英雄"
-	if cols.rank == 0 {
+	if cols.rank == 0 && u.mode != "leisure" {
 		heroLabel = "英雄 / 段位"
 	}
 	u.text(x+cols.name, y, cols.hero, 28, 12, u.c.muted, heroLabel)
@@ -819,7 +823,13 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 		u.hit("party-"+p.ID, label, bx, by, 38, 18, nil)
 	}
 	left := x + cols.name
-	if cols.rank == 0 {
+	heroHint := dash(p.Hero)
+	if u.mode != "leisure" {
+		heroHint += " · " + dash(p.Rank)
+	}
+	if u.mode == "leisure" {
+		u.text(left, y, cols.hero-4, h, 13, u.c.ink, dash(p.Hero))
+	} else if cols.rank == 0 {
 		u.text(left, y+2, cols.hero-4, 22, 13, u.c.ink, dash(p.Hero))
 		u.text(left, y+23, cols.hero-4, 20, 12, u.c.muted, dash(p.Rank))
 	} else {
@@ -828,7 +838,7 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 		u.box(left+cols.hero, y+h/2-3, 6, 6, 3, color)
 		u.text(left+cols.hero+10, y, cols.rank-12, h, 13, u.c.muted, dash(p.Rank))
 	}
-	u.hit("hero-"+p.ID, dash(p.Hero)+" · "+dash(p.Rank), left, y, cols.hero+cols.rank, h, nil)
+	u.hit("hero-"+p.ID, heroHint, left, y, cols.hero+cols.rank, h, nil)
 	left += cols.hero + cols.rank
 	size := 13
 	if cols.metrics[0] < 84 {

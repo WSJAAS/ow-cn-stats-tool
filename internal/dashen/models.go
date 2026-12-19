@@ -83,6 +83,7 @@ type Stats struct {
 	Received string `json:"received"`
 }
 type Match struct {
+	RoleType string `json:"roleType,omitempty"`
 	ID       string `json:"id"`
 	Map      string `json:"map"`
 	Result   string `json:"result"`
@@ -108,8 +109,25 @@ type Detail struct {
 
 var ranks = map[string]string{"bronze": "青铜", "silver": "白银", "gold": "黄金", "platinum": "白金", "emerald": "翡翠", "diamond": "钻石", "master": "大师", "grandmaster": "宗师", "champion": "英杰", "unranked": "未定级"}
 
+// Use the selected role in the report. Hero names are not a reliable
+// substitute in open queue, after a swap, or when the dictionary is stale.
+func roleKey(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "tank":
+		return "tank"
+	case "dps", "damage", "offense":
+		return "dps"
+	case "healer", "support":
+		return "healer"
+	}
+	return ""
+}
+
 func rank(o object) string {
 	key := o.str("rankName", "rank_name")
+	if strings.EqualFold(key, "none") || strings.EqualFold(key, "null") {
+		return ""
+	}
 	r := ranks[strings.ToLower(key)]
 	if r == "" {
 		r = key
@@ -131,7 +149,7 @@ func (c *Catalog) summary(card, count object) Profile {
 	p.Games = overall.str("matchSum")
 	p.Win = overall.str("winRate")
 	for _, v := range count.items("guideCountData") {
-		p.Roles = append(p.Roles, Role{v.str("roleType"), rank(v.obj("lastRankInfo")), rank(v.obj("maxRankInfo")), v.str("matchSum"), v.str("winRate"), v.str("kda")})
+		p.Roles = append(p.Roles, Role{roleKey(v.str("roleType")), rank(v.obj("lastRankInfo")), rank(v.obj("maxRankInfo")), v.str("matchSum"), v.str("winRate"), v.str("kda")})
 	}
 	for _, v := range count.items("presetsHeroUseSummaryList") {
 		if v.str("matchSum") == "0" {
@@ -162,5 +180,9 @@ func (c *Catalog) stats(v object) Stats {
 }
 func (c *Catalog) match(v object) Match {
 	result := map[string]string{"-1": "负", "1": "胜", "0": "平"}[v.str("matchRet")]
-	return Match{v.str("matchId"), c.named(v, "map"), result, v.str("teamScore"), v.str("opponentScore"), v.str("beginTs", "startTime"), v.str("gameTimeSec"), c.stats(v)}
+	return Match{
+		RoleType: roleKey(v.str("roleType")), ID: v.str("matchId"), Map: c.named(v, "map"), Result: result,
+		Home: v.str("teamScore"), Away: v.str("opponentScore"), Begin: v.str("beginTs", "startTime"),
+		Duration: v.str("gameTimeSec"), Stats: c.stats(v),
+	}
 }

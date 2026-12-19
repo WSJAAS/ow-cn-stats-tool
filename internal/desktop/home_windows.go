@@ -24,7 +24,7 @@ func (u *nativeUI) layout(w, h int) {
 		u.drawScore(w, h)
 	case u.mini:
 		u.drawMini(w, h)
-		u.drawCandidates(32, 39, w-124)
+		u.drawCandidates(26, 35, w-124)
 	default:
 		const top = 58
 		narrow := w < 890
@@ -247,11 +247,12 @@ func (u *nativeUI) drawWelcome(x, y, w, available int) int {
 	return y + height
 }
 
+var roleKeys = [3]string{"tank", "dps", "healer"}
 var roleNames = [3]string{"重装", "输出", "支援"}
 
 func rolesOf(p *dashen.Profile) (out [3]dashen.Role) {
 	for _, r := range p.Roles {
-		for i, key := range []string{"tank", "dps", "healer"} {
+		for i, key := range roleKeys {
 			if r.Key == key {
 				out[i] = r
 				break

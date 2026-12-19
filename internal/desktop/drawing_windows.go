@@ -25,6 +25,7 @@ var darkColors = palette{
 	rgb(0x8fb7ff), rgb(0x233f68), rgb(0x62e0b7), rgb(0x163e39), rgb(0xff93a2), rgb(0x482c3b), rgb(0xffcc63)}
 
 func (u *nativeUI) applyTheme() {
+	u.animations = clientAnimationsEnabled()
 	dark := u.a.prefs.Theme == "dark"
 	if u.a.prefs.Theme == "system" {
 		k, err := registry.OpenKey(registry.CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", registry.QUERY_VALUE)
@@ -334,6 +335,9 @@ func (u *nativeUI) paint() {
 			tw = max(tw, min(w-20, len([]rune(line))*14+24))
 		}
 		x, y := min(w-tw-8, u.mx+10), min(h-th-8, u.my+22)
+		if u.mini && y < t.y+t.h && t.y >= th+40 {
+			y = t.y - th - 4
+		}
 		u.box(x, y, tw, th, 6, rgb(0x20395b))
 		for i, line := range lines {
 			u.text(x+10, y+7+i*21, tw-20, 21, 13, rgb(0xffffff), line)

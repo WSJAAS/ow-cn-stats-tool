@@ -30,6 +30,8 @@ type reportPage struct {
 	rows                []reportRow
 	recent              []dashen.Match
 	recentMode          string
+	older               [2][]dashen.Match
+	recentRefresh       map[string]bool
 	result, hero        string
 	detail              *dashen.Detail
 	sortKey             string
@@ -46,6 +48,9 @@ type reportState struct {
 	reportError                       string
 	retry                             func()
 
+	miniSearching, miniLimited            bool
+	miniMoreError                         string
+	miniReq                               reportRequest
 	playerReq, listReq, detailReq, rowReq reportRequest
 	rowIndex, detailIndex                 int
 }
@@ -123,11 +128,13 @@ func (u *nativeUI) fetchReport(r *reportRequest, route string, p api.Input, done
 }
 
 func (u *nativeUI) resetReports() {
+	u.miniRole = ""
 	u.avatar.clear()
 	u.reportState.reset()
 }
 
 func (s *reportState) reset() {
+	s.stopMiniSearch()
 	s.playerReq.stop()
 	s.listReq.stop()
 	s.detailReq.stop()
@@ -166,6 +173,7 @@ func (u *nativeUI) searchPlayer(p api.Input) {
 }
 
 func (s *reportState) beginPlayer(q playerQuery) {
+	s.stopMiniSearch()
 	s.listReq.stop()
 	s.rowReq.stop()
 	s.detailReq.stop()
@@ -202,7 +210,12 @@ func (u *nativeUI) requestPlayer(q playerQuery) {
 			u.fillMatchRows()
 			return
 		}
+		// Changing players from a mini shortcut keeps the chosen queue.
+		previousMode := u.mode
 		u.setPlayer(data.(*dashen.Profile), q.chain)
+		if u.a.mini && previousMode != "" {
+			u.mode = previousMode
+		}
 		// An earlier request must not dismiss a newly opened scan or settings
 		// panel, or erase a new query that the user has already started typing.
 		if u.panel == "note" && u.profile.Player.ID != u.notePlayerID {
@@ -232,6 +245,7 @@ func (u *nativeUI) requestPlayer(q playerQuery) {
 }
 
 func (s *reportState) setMatches(mode string, page int, matches []dashen.Match) bool {
+	s.rememberMiniPage(mode, page, matches)
 	if page > 1 && len(matches) == 0 {
 		s.end = true
 		return false
@@ -244,14 +258,11 @@ func (s *reportState) setMatches(mode string, page int, matches []dashen.Match) 
 	for i, m := range matches {
 		s.rows[i] = reportRow{Match: m, pending: m.ID != ""}
 	}
-	if page == 1 {
-		s.recent = matches[:min(len(matches), 5)]
-		s.recentMode = mode
-	}
 	return true
 }
 
 func (s *reportState) beginList(target matchTarget) bool {
+	s.stopMiniSearch()
 	// A refresh already has a profile request in flight. Change only its
 	// destination, so the completion loads the final selection exactly once.
 	if s.profileBusy && s.listBusy {
@@ -288,6 +299,9 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 			u.reportError = fmt.Sprintf("%s · 第 %d 页 · %s", label, page, err)
 			u.retry = func() { u.loadMatches(mode, page, true) }
 		} else if u.setMatches(mode, page, data.([]dashen.Match)) {
+			if refresh && page <= len(u.older)+1 {
+				u.markRecentRefresh(data.([]dashen.Match))
+			}
 			if changed && !u.a.mini {
 				u.scroll = min(u.scroll, u.matchOffset)
 			}
@@ -298,9 +312,13 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 			u.toast("已经是最后一页")
 		}
 		u.redraw()
-		u.fillMatchRows()
+		if u.a.mini && err == nil {
+			u.fillMiniMatches()
+		} else {
+			u.fillMatchRows()
+		}
 	}
-	// The mini view always summarizes the first five matches. Refresh them
+	// The mini view always starts with the first page of matches. Refresh them
 	// independently without losing the main window's selected page or filters.
 	if u.a.mini && refresh && page > 1 {
 		firstPage := p
@@ -311,8 +329,8 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 				return
 			}
 			matches := data.([]dashen.Match)
-			u.recent = matches[:min(len(matches), 5)]
-			u.recentMode = mode
+			u.rememberMiniPage(mode, 1, matches)
+			u.markRecentRefresh(matches)
 			u.redraw()
 			u.fetchReport(&u.listReq, "matches", p, finish)
 		})
@@ -328,6 +346,7 @@ func (s *reportState) finishRow(index int, stats dashen.RowStats, err error) {
 		// Navigating away may pause the queue. Only a successful row or
 		// detail response satisfies the refresh for this particular match.
 		row.forceRefresh = false
+		delete(s.recentRefresh, row.ID)
 		row.FinalHit, row.party = stats.FinalHit, stats.PartyNames
 	} else if errors.Is(err, dashen.ErrBusy) || errors.Is(err, dashen.ErrNetwork) {
 		// Stop the whole pass on throttling or network loss. A user refresh
@@ -394,6 +413,11 @@ func reportPartyNames(p dashen.Participant, team []dashen.Participant) []string 
 func (s *reportState) setDetail(index int, info dashen.Detail) {
 	s.detail = &info
 	s.sortKey, s.ascending, s.scoreScroll = "", false, 0
+	delete(s.recentRefresh, info.ID)
+	// A mini-window link can refer to an entirely different page.
+	if index < 0 || index >= len(s.rows) || info.ID != "" && s.rows[index].ID != info.ID {
+		return
+	}
 	for _, team := range [][]dashen.Participant{info.Team, info.Enemy} {
 		for _, player := range team {
 			if player.ID != s.profile.Player.ID {
@@ -407,7 +431,12 @@ func (s *reportState) setDetail(index int, info dashen.Detail) {
 }
 
 func (u *nativeUI) readDetail(index int) {
-	p := api.Input{ID: u.profile.Player.ID, Match: u.rows[index].ID, Refresh: u.rows[index].forceRefresh}
+	row := u.rows[index]
+	u.fetchDetail(index, row.ID, row.forceRefresh)
+}
+
+func (u *nativeUI) fetchDetail(index int, id string, refresh bool) {
+	p := api.Input{ID: u.profile.Player.ID, Match: id, Refresh: refresh}
 	u.fetchReport(&u.detailReq, "detail", p, func(data any, err error) {
 		u.detailBusy = false
 		if err != nil {
@@ -470,6 +499,10 @@ func (u *nativeUI) restore(depth int) {
 func (u *nativeUI) syncMini() {
 	if u.a.mini {
 		u.rowReq.stop()
+		u.dismissScore()
+		u.fillMiniMatches()
+		return
 	}
-	u.closeDetail()
+	u.stopMiniSearch()
+	u.fillMatchRows()
 }

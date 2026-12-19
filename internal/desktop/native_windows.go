@@ -14,6 +14,9 @@ import (
 // The UI, HWNDs and GDI objects belong to the STA. Workers only own their
 // request and deliver results back through App.post.
 type nativeUI struct {
+	motion     miniMotion
+	animations bool
+	miniRole   string
 	canvas
 	reportState
 	panelState
@@ -96,6 +99,7 @@ func (u *nativeUI) expired(err error) bool {
 	return true
 }
 func (u *nativeUI) close() {
+	u.stopMotion()
 	u.cancel()
 	u.cancelPanel()
 	u.resetReports()
@@ -109,9 +113,17 @@ func (u *nativeUI) redraw() {
 		invalidate.Call(u.a.hwnd, 0, 0)
 	}
 }
-func (u *nativeUI) Resize()                            { u.redraw() }
-func (u *nativeUI) Show()                              { u.redraw() }
-func (u *nativeUI) Hide()                              {}
+func (u *nativeUI) Resize() { u.redraw() }
+func (u *nativeUI) Show() {
+	if u.mini && u.a.mini && !u.miniSearching && u.miniMoreError == "" {
+		u.fillMiniMatches()
+	}
+	u.redraw()
+}
+func (u *nativeUI) Hide() {
+	u.stopMotion()
+	u.stopMiniSearch()
+}
 func (u *nativeUI) Focus()                             {}
 func (u *nativeUI) NotifyParentWindowPositionChanged() {}
 
@@ -119,6 +131,7 @@ func (u *nativeUI) notify(kind, message string) {
 	switch kind {
 	case "view":
 		if u.mini != u.a.mini {
+			u.stopMotion()
 			u.mini = u.a.mini
 			u.closePanels()
 			u.syncMini()

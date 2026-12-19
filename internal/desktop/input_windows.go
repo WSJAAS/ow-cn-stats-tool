@@ -17,6 +17,7 @@ const (
 	lookupTimer = 11
 	toastTimer  = 12
 	tipTimer    = 13
+	motionTimer = 14
 )
 
 var (
@@ -312,6 +313,23 @@ func (u *nativeUI) key(m *winMessage) bool {
 	if edit != "" && u.edits[edit].composing {
 		return false
 	}
+	// Local shortcuts only. Never intercept shortcuts inside a text edit.
+	if u.mini && u.profile != nil && edit == "" {
+		if m.W == 0x74 {
+			u.refresh()
+			return true
+		}
+		if keyHeld(0x12) && !keyHeld(0x11) && m.W >= '0' && m.W <= '3' {
+			if m.L&(1<<30) == 0 {
+				role := ""
+				if m.W != '0' {
+					role = roleKeys[m.W-'1']
+				}
+				u.selectMiniRole(role)
+			}
+			return true
+		}
+	}
 	switch m.W {
 	case 'K':
 		if keyHeld(0x11) && u.panel == "" && u.detail == nil {
@@ -422,6 +440,12 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			u.redraw()
 		}
 	case wmTimer:
+		if w == motionTimer {
+			if u.motion.armed {
+				u.redraw()
+			}
+			return 0, true
+		}
 		u.timer(w, 0)
 		switch w {
 		case lookupTimer:

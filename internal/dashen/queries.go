@@ -91,11 +91,26 @@ func (c *Client) Matches(ctx context.Context, id, mode string, page int, refresh
 	}
 	rows := make([]Match, 0, len(items))
 	for _, v := range items {
-		if o, ok := v.(map[string]any); ok {
+		if o, ok := v.(map[string]any); ok && belongsToMode(object(o).str("gameMode"), mode) {
 			rows = append(rows, c.catalog.match(o))
 		}
 	}
 	return rows, nil
+}
+
+// Some responses omit the row label. Trust the requested list in that case,
+// but never include a positively identified match from a different queue.
+func belongsToMode(label, requested string) bool {
+	key := strings.ToLower(label)
+	switch {
+	case strings.HasSuffix(key, "fight"):
+		return false
+	case strings.HasPrefix(key, "sport"):
+		return requested == "sport"
+	case strings.HasPrefix(key, "quick"), strings.HasPrefix(key, "leisure"):
+		return requested == "leisure"
+	}
+	return true
 }
 
 func (c *Client) matchInfo(ctx context.Context, id, matchID string, refresh bool) (object, error) {

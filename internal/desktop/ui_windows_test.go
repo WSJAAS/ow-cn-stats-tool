@@ -57,7 +57,7 @@ func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "queryMatchList":
 		list := []any{}
 		for i := 0; i < 9 && r.URL.Query().Get("page") == "1"; i++ {
-			list = append(list, map[string]any{"matchId": fmt.Sprint(i + 10), "matchRet": []int{1, -1, 1, 1, 1, -1, 0, -1, 1}[i], "mapName": []string{"国王大道", "多拉多", "监测站：直布罗陀"}[i%3], "heroName": []string{"天使", "猎空", "莱因哈特"}[i%3], "beginTs": 1797603300000 - 1800000*i, "gameTimeSec": 640 + i*53, "teamScore": 3, "opponentScore": 2, "heroDamage": 3921 + i*751, "kill": 15 + i, "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465})
+			list = append(list, map[string]any{"matchId": fmt.Sprint(i + 10), "roleType": []string{"healer", "dps", "tank"}[i%3], "matchRet": []int{1, -1, 1, 1, 1, -1, 0, -1, 1}[i], "mapName": []string{"国王大道", "多拉多", "监测站：直布罗陀"}[i%3], "heroName": []string{"天使", "猎空", "莱因哈特"}[i%3], "beginTs": 1797603300000 - 1800000*i, "gameTimeSec": 640 + i*53, "teamScore": 3, "opponentScore": 2, "heroDamage": 3921 + i*751, "kill": 15 + i, "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465})
 		}
 		value = list
 	case "queryMatchInfo":
