@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"ow-cn-stats-tool/internal/auth"
 	"ow-cn-stats-tool/internal/dashen"
+	"ow-cn-stats-tool/internal/diagnostics"
 	"strings"
 	"testing"
 )
@@ -77,9 +78,19 @@ func TestPlayerProfileAndDetail(t *testing.T) {
 	if e != nil || len(rows) != 1 || rows[0].Map != "国王大道" || rows[0].Result != "负" || rows[0].Kill != "0" || rows[0].Assist != "" {
 		t.Fatal(rows, e)
 	}
+	fields, e := api.MatchRow(ctx, profile.Player.ID, "abc", false)
+	if e != nil || fields.FinalHit != "0" || strings.Join(fields.PartyNames, ",") != "友方#2222" {
+		t.Fatal("列表应按本人 ID 取零次最后一击与直接开黑队友", fields, e)
+	}
+	if api.HasPlayer("745") {
+		t.Fatal("后台读取列表不应登记未点开对局的玩家令牌")
+	}
 	info, e := api.Detail(ctx, profile.Player.ID, "abc", false)
 	if e != nil || len(info.Enemy) != 1 || info.Enemy[0].ID != "745" || info.Bans[0] != "天使" {
 		t.Fatal(info, e)
+	}
+	if !api.HasPlayer("745") || calls != 5 {
+		t.Fatal("打开记分板应复用同局缓存并允许继续查询玩家")
 	}
 	if len(info.Team) != 3 || info.Team[0].FinalHit != "0" || info.Team[1].FinalHit != "7" || info.Team[2].FinalHit != "" || info.Enemy[0].FinalHit != "4" {
 		t.Fatal("最后一击需区分数字、字符串、零与缺失")
@@ -96,6 +107,21 @@ func TestPlayerProfileAndDetail(t *testing.T) {
 		if strings.Contains(string(out), s) {
 			t.Error("返回中含敏感值")
 		}
+	}
+}
+
+func TestCancelledReadIsNotOffline(t *testing.T) {
+	client := dashen.New(account, wire(func(*http.Request) (*http.Response, error) {
+		t.Fatal("取消后不应请求上游")
+		return nil, nil
+	}), dashen.NewCatalog())
+	client.Journal = diagnostics.Open(t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _ = client.Self(ctx, true)
+	entries := client.Journal.Recent()
+	if len(entries) != 1 || entries[0].Result != "cancelled" {
+		t.Fatal("取消读取被误判为网络故障", entries)
 	}
 }
 

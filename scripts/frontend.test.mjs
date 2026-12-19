@@ -255,8 +255,10 @@ test('视图层零内联样式、转义恶意文本且增强数据完整呈现',
   // 常用英雄直接展示胜率，空态隐藏筛选栏，记分板呈现团队对比和排序
   assert.match(htmlOutputs[0], /62\.5%/)
   assert.match(htmlOutputs[1], /trendBar/)
-  assert.match(htmlOutputs[1], /最后一击 0.*开黑队友 &lt;img/)
-  assert.equal(htmlOutputs[1].match(/class="matchFacts/g)?.length, 1)
+  assert.match(htmlOutputs[1], /击杀 \/ 助攻 \/ 死亡<\/span><span[^>]*>最后一击<\/span><span[^>]*>伤害/)
+  assert.match(htmlOutputs[1], /title="开黑队友 &lt;img/)
+  assert.doesNotMatch(htmlOutputs[1], /matchFacts/)
+  assert.deepEqual([...htmlOutputs[1].matchAll(/class="num finalHit"[^>]*>([^<]+)</g)].map(v => v[1]), ['0', '—'])
   assert.match(htmlOutputs[1], /13′24″/)
   assert.equal(htmlOutputs[2].includes('trendBar'), false)
   assert.match(htmlOutputs[9], /teamCompare/)

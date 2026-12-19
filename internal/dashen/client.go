@@ -58,6 +58,9 @@ func New(cred auth.Credential, tr http.RoundTripper, catalog *Catalog) *Client {
 // Bound all calls for a session, including cache bypasses.
 func (c *Client) pace(ctx context.Context) error {
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		c.mu.Lock()
 		delay := time.Until(c.next)
 		if delay <= 0 {
@@ -150,9 +153,6 @@ func (c *Client) request(ctx context.Context, path string, q url.Values, body ob
 			return v.data, nil
 		}
 	}
-	if err := c.pace(ctx); err != nil {
-		return nil, ErrNetwork
-	}
 	var req *http.Request
 	if body != nil {
 		raw, _ := json.Marshal(body)
@@ -170,7 +170,11 @@ func (c *Client) request(ctx context.Context, path string, q url.Values, body ob
 	req.Header.Set("Referer", "https://act.ds.163.com/")
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/136.0.0.0 Safari/537.36")
-	resp, e := c.http.Do(req)
+	var resp *http.Response
+	e := c.pace(ctx)
+	if e == nil {
+		resp, e = c.http.Do(req)
+	}
 	// Transport errors can contain the full request URL. Never forward them.
 	if e != nil {
 		if errors.Is(e, context.DeadlineExceeded) {

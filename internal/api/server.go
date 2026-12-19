@@ -202,7 +202,7 @@ func (s *Server) route(ctx context.Context, route string, p input) (any, error) 
 			return nil, errLocal
 		}
 		return s.library()
-	case "check", "profile", "matches", "detail":
+	case "check", "profile", "matches", "match-row", "detail":
 		return s.online(ctx, route, p)
 	}
 	return nil, errInput
@@ -264,6 +264,8 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 		result = &profile
 	case "matches":
 		result, err = client.Matches(ctx, p.ID, p.Mode, p.Page, p.Refresh)
+	case "match-row":
+		result, err = client.MatchRow(ctx, p.ID, p.Match, p.Refresh)
 	case "detail":
 		var detail dashen.Detail
 		detail, err = client.Detail(ctx, p.ID, p.Match, p.Refresh)

@@ -406,6 +406,32 @@ export function renderMainView({ account, current, stack, profileError, favBusy 
   )
 }
 
+export function renderMatchCells(m) {
+  const dur = fmtDuration(m.duration)
+  const ratio = kdaRatio(m.kill, m.assist, m.death)
+  const date = fmtDate(m.begin)
+  const duration = dur ? ' · ' + dur : ''
+  const hits = m.pending && parseNum(m.finalHit) == null ? '…' : fmtInt(m.finalHit)
+  const retry = m.readFailed ? ' title="暂时无法读取这场数据，可点玩家名旁的刷新按钮重试"' : ''
+  const party = m.partyNames?.length
+    ? '<span class="partyBadge" title="开黑队友 ' + esc(m.partyNames.join('、')) + '">开黑 +' + m.partyNames.length + '</span>'
+    : ''
+  return (
+    '<span class="row">' + resultPill(m.result) +
+    '<span class="grow"><span class="mapLine"><span class="map ellipsis" title="' + esc(m.map) + '">' +
+    dash(m.map) + '</span>' + party + '</span>' +
+    '<small title="' + date + duration + '">' + date + (duration ? '<span class="duration">' + duration + '</span>' : '') + '</small></span></span>' +
+    '<span class="ellipsis" title="' + esc(m.hero) + '">' + dash(m.hero) + '<small>' + fmtScore(m) + '</small></span>' +
+    '<span class="kdaCell"><span class="kdaMain">' + fmtKda(m) + '</span>' +
+    (ratio != null ? '<small>KDA ' + ratio.toFixed(1) + '</small>' : '') + '</span>' +
+    '<span class="num finalHit" aria-label="最后一击 ' + hits + '"' + retry + '>' + hits + '</span>' +
+    '<span class="num">' + fmtInt(m.damage) + '</span>' +
+    '<span class="num">' + fmtInt(m.heal) + '</span>' +
+    '<span class="num resistNum">' + fmtInt(m.resist) + '</span>' +
+    icon('chevron', 14)
+  )
+}
+
 export function renderMatchesSection({ matches, mode, page, pageEnd, listBusy, listError, filter }) {
   const tabs = Object.entries(MODES)
     .map(
@@ -504,57 +530,16 @@ export function renderMatchesSection({ matches, mode, page, pageEnd, listBusy, l
   }
 
   const rowsHtml = filtered
-    .map(({ item: m, index }) => {
-      const dur = fmtDuration(m.duration)
-      const ratio = kdaRatio(m.kill, m.assist, m.death)
-      const subTime = fmtDate(m.begin) + (dur ? ' · ' + dur : '')
-      const facts = [
-        parseNum(m.finalHit) != null ? '最后一击 ' + fmtInt(m.finalHit) : '',
-        m.partyNames?.length ? '开黑队友 ' + esc(m.partyNames.join('、')) : '',
-      ].filter(Boolean).join('　·　')
-      return (
-        '<button type="button" class="matchRow" data-act="detail" data-index="' +
-        index +
-        '" ' +
-        (m.id && !listBusy ? '' : 'disabled') +
-        '>' +
-        '<span class="row">' +
-        resultPill(m.result) +
-        '<span class="grow"><span class="map ellipsis block">' +
-        dash(m.map) +
-        '</span><small>' +
-        subTime +
-        '</small></span></span>' +
-        '<span class="ellipsis">' +
-        dash(m.hero) +
-        '<small>' +
-        fmtScore(m) +
-        '</small></span>' +
-        '<span class="kdaCell"><span class="kdaMain">' +
-        fmtKda(m) +
-        '</span>' +
-        (ratio != null ? '<small>KDA ' + ratio.toFixed(1) + '</small>' : '') +
-        '</span>' +
-        '<span class="num">' +
-        fmtInt(m.damage) +
-        '</span>' +
-        '<span class="num">' +
-        fmtInt(m.heal) +
-        '</span>' +
-        '<span class="num resistNum">' +
-        fmtInt(m.resist) +
-        '</span>' +
-        icon('chevron', 14) +
-        (facts ? '<small class="matchFacts ellipsis" title="' + facts + '">' + facts + '</small>' : '') +
-        '</button>'
-      )
-    })
+    .map(({ item, index }) =>
+      '<button type="button" class="matchRow" data-act="detail" data-index="' + index + '" ' +
+      (item.id && !listBusy ? '' : 'disabled') + '>' + renderMatchCells(item) + '</button>'
+    )
     .join('')
 
   let bodyHtml
   if (rowsHtml) {
     bodyHtml =
-      '<div class="matchRow heading"><span>结果 / 地图</span><span>英雄 / 比分</span><span>击杀 / 助攻 / 死亡</span><span class="num">伤害</span><span class="num">治疗</span><span class="num resistNum">抵挡</span><span></span></div>' +
+      '<div class="matchRow heading"><span>结果 / 地图</span><span>英雄 / 比分</span><span>击杀 / 助攻 / 死亡</span><span class="num">最后一击</span><span class="num">伤害</span><span class="num">治疗</span><span class="num resistNum">抵挡</span><span></span></div>' +
       rowsHtml
   } else if (matches.length && hasFilter) {
     bodyHtml =

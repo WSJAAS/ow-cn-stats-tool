@@ -87,7 +87,7 @@ func TestOfflineRestoreExpireAndSignOut(t *testing.T) {
 		case "queryMatchList":
 			return reply(`{"code":0,"data":[]}`)
 		case "queryMatchInfo":
-			return reply(`{"code":0,"data":{"teammateList":[{"name":"星河#1234","bnetId":"987"}],"enemyList":[{"name":"小蓝#2222","bnetId":"654","customerToken":"secret-enemy"}]}}`)
+			return reply(`{"code":0,"data":{"teammateList":[{"name":"星河#1234","bnetId":"987","finalHit":11}],"enemyList":[{"name":"小蓝#2222","bnetId":"654","finalHit":3,"customerToken":"secret-enemy"}]}}`)
 		}
 		t.Error("错误的请求路径")
 		return reply("{}")
@@ -107,6 +107,11 @@ func TestOfflineRestoreExpireAndSignOut(t *testing.T) {
 	call("profile", `{"self":true}`, 200, "星河#1234")
 	call("profile", `{"name":"星河#1234"}`, 200, "星河#1234")
 	call("matches", `{"id":"987","mode":"sport","page":1}`, 200, "[]")
+	row := request(h, "match-row", origin, secret, `{"id":"987","match":"123"}`)
+	if row.Code != 200 || !strings.Contains(row.Body.String(), `"finalHit":"11"`) || strings.Contains(row.Body.String(), "小蓝") {
+		t.Fatal("列表只应返回目标玩家的补充数据")
+	}
+	call("suggest", `{"name":"小蓝"}`, 200, "[]")
 	call("detail", `{"id":"987","match":"123"}`, 200, "小蓝#2222")
 	call("detail", `{"id":"987","match":"123"}`, 200, `"isMe":true`)
 	call("annotate", `{"id":"987","note":"主坦","favorite":true}`, 200, "主坦")
@@ -116,6 +121,7 @@ func TestOfflineRestoreExpireAndSignOut(t *testing.T) {
 	call("status", "{}", 200, `"signedIn":true`)
 	call("profile", `{"self":true}`, 200, "星河#1234")
 	call("profile", `{"name":"小蓝#2222"}`, 200, "小蓝#2222")
+	call("match-row", `{"id":"654","match":"123"}`, 200, `"finalHit":"3"`)
 	detail := request(h, "detail", origin, secret, `{"id":"654","match":"123"}`)
 	var board dashen.Detail
 	if json.Unmarshal(detail.Body.Bytes(), &board) != nil || len(board.Team) != 1 || len(board.Enemy) != 1 || !board.Team[0].IsMe || board.Enemy[0].IsMe {

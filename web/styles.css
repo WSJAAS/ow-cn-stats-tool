@@ -266,12 +266,17 @@ main{flex:1;min-width:0;overflow:auto;padding:20px 23px 28px;outline:none}
 .filterPills{display:inline-flex;background:var(--bg);border:1px solid var(--edge);border-radius:7px;padding:2px;gap:2px}
 .filterPills button{font-size:11px;padding:3px 8px;border-radius:5px}
 #heroFilter{font-size:12px;padding:3px 8px;border-radius:7px;border:1px solid var(--edge);background:var(--bg);color:var(--text);max-width:140px}
-.matchRow{display:grid;grid-template-columns:minmax(140px,1.7fr) minmax(72px,1fr) minmax(94px,1.05fr) repeat(3,minmax(50px,.76fr)) 16px;gap:8px;align-items:center;text-align:left;width:100%;border-top:1px solid var(--edge);padding:10px 16px;font-size:13px;color:var(--text);border-radius:0}
+.matchRow{display:grid;grid-template-columns:minmax(174px,2.2fr) minmax(72px,1fr) minmax(98px,1fr) minmax(52px,.62fr) repeat(3,minmax(50px,.8fr)) 16px;gap:8px;align-items:center;text-align:left;width:100%;border-top:1px solid var(--edge);padding:10px 16px;font-size:13px;color:var(--text);border-radius:0}
 .matchRow.heading{background:var(--bg);color:var(--sub);font-size:11px;padding-block:7px}
 .matchRow .num{text-align:right}
+.matchRow>span:nth-child(3){text-align:center}
 .matchRow .resistNum{padding-right:6px}
 .matchRow small{font-size:11px;display:block;line-height:1.5}
-.matchRow .matchFacts{grid-column:1/-1;color:var(--mid);padding-left:3px}
+.matchRow .grow{container-type:inline-size}
+@container (max-width:114px){.matchRow .duration{display:none}}
+.mapLine{display:flex;align-items:center;gap:6px}
+.mapLine .partyBadge{font-size:10px;line-height:1.5}
+.matchRow .finalHit{font-weight:600}
 .matchRow .map{font-weight:600}
 .matchRow>svg{color:var(--sub)}
 .matchRow>span{overflow:hidden}
@@ -435,7 +440,8 @@ body.mini{--bar:42px;--fs:13.5px;font-size:var(--fs);background:var(--surface)}
   .rankRow{gap:7px}
   .rankRow strong{font-size:15px}
   .emblem{width:25px;height:29px}
-  .matchRow{grid-template-columns:minmax(122px,1.7fr) minmax(58px,1fr) minmax(84px,1.05fr) repeat(3,minmax(42px,.78fr)) 13px;gap:5px;padding:9px 11px;font-size:12px}
+  .matchRow{grid-template-columns:minmax(132px,2fr) minmax(56px,1fr) minmax(88px,1.1fr) minmax(45px,.62fr) repeat(3,minmax(42px,.78fr)) 13px;gap:5px;padding:9px 11px;font-size:12px}
+  .mapLine{gap:4px}
   #score .dialogBody{padding-inline:10px}
   td,th{padding-inline:3px}
   .metricTd{padding-inline:2px}
@@ -480,8 +486,8 @@ body.mini{--bar:42px;--fs:13.5px;font-size:var(--fs);background:var(--surface)}
   .player .note{display:none}
 }
 @media(max-width:550px){
-  body:not(.mini) .matchRow{grid-template-columns:1.6fr 1fr 1fr 16px}
-  body:not(.mini) .matchRow .num{display:none}
+  body:not(.mini) .matchRow{grid-template-columns:1.6fr 1fr 1fr 48px 16px}
+  body:not(.mini) .matchRow .num:not(:nth-child(4)){display:none}
   body:not(.mini) .roleBottom,body:not(.mini) .winMeterWrap{display:none}
   body:not(.mini) .summary{padding:10px}
   body:not(.mini) .scene p{max-width:236px}

@@ -24,6 +24,7 @@ import {
   renderLogsShell,
   renderMainView,
   renderManualLoginBody,
+  renderMatchCells,
   renderMatchesSection,
   renderMiniBody,
   renderNoteBody,
@@ -69,6 +70,7 @@ let toastTimer = null
 let lookupTimer = null
 let saveChain = Promise.resolve()
 let backdropDownTarget = null
+let rowJob = null
 
 for (const el of document.querySelectorAll('[data-i]')) {
   el.innerHTML = icon(el.dataset.i)
@@ -100,7 +102,7 @@ function syncTopOverlays() {
   if (state.busy.count > 0) raisePopover($('progress'))
 }
 
-async function api(action, params = {}) {
+async function api(action, params = {}, signal) {
   let res
   try {
     res = await fetch('/api/' + action, {
@@ -108,6 +110,7 @@ async function api(action, params = {}) {
       headers: { 'Content-Type': 'application/json', 'X-App-Token': window.__appKey },
       body: JSON.stringify(params),
       cache: 'no-store',
+      signal,
     })
   } catch {
     throw Error('本机服务连接中断，请重新打开飞天小鱿')
@@ -283,6 +286,7 @@ function setAccount(data) {
 }
 
 function resetView() {
+  stopRowReads()
   state.tokens.profile++
   state.tokens.matches++
   state.tokens.detail++
@@ -495,8 +499,58 @@ async function loadPlayer(target, link = false, refresh = false) {
   }
 }
 
+function stopRowReads() {
+  rowJob?.controller.abort()
+  rowJob = null
+}
+
+function updateMatchRow(index, fields) {
+  const m = state.matches[index]
+  m.pending = false
+  m.readFailed = !fields
+  if (fields) {
+    m.finalHit = fields.finalHit ?? m.finalHit
+    m.partyNames = fields.partyNames
+  }
+  // Filters keep original indices. Do not replace the button or disturb keyboard focus.
+  const button = $('matches')?.querySelector('button[data-index="' + index + '"]')
+  if (button) button.innerHTML = renderMatchCells(m)
+}
+
+// The list endpoint omits final blows and parties. Read one row at a time off the UI path.
+async function fillMatchRows(refresh = false) {
+  if (rowJob || state.ui.mini || state.busy.list || !state.current) return
+  const job = { controller: new AbortController() }
+  const { signal } = job.controller
+  const id = state.current.player.id
+  rowJob = job
+  let paused = false
+  try {
+    for (const [index, m] of state.matches.entries()) {
+      if (!m.pending) continue
+      let extra
+      if (!paused) {
+        job.item = m
+        job.request = api('match-row', { id, match: m.id, refresh }, signal)
+        try {
+          extra = await job.request
+        } catch (err) {
+          if (signal.aborted) return
+          if (err.code === 422 && (await checkExpired())) return
+          paused = err.code === 429 || err.code === 503 || !err.code
+        }
+      }
+      if (signal.aborted) return
+      if (m.pending) updateMatchRow(index, extra)
+    }
+  } finally {
+    if (rowJob === job) rowJob = null
+  }
+}
+
 async function loadMatches(nextMode, nextPage, refresh = false) {
   if (!state.current) return
+  stopRowReads()
   // A detail belongs to one list. Do not let a late reply cover another page.
   state.tokens.detail++
   const token = ++state.tokens.matches
@@ -517,6 +571,7 @@ async function loadMatches(nextMode, nextPage, refresh = false) {
     if (nextMode !== state.mode || nextPage !== state.page) {
       state.filter = { result: 'all', hero: '' }
     }
+    for (const m of data) m.pending = Boolean(m.id)
     state.matches = data
     state.mode = nextMode
     state.page = nextPage
@@ -537,6 +592,7 @@ async function loadMatches(nextMode, nextPage, refresh = false) {
       state.busy.list = false
       renderMatches()
       renderMini()
+      fillMatchRows(refresh).catch(dialogError)
     }
   }
 }
@@ -548,16 +604,15 @@ async function showDetail(index) {
   const ownerId = state.current.player.id
   startBusy()
   try {
+    if (rowJob?.item === m) {
+      await rowJob.request.catch(() => {})
+      if (token !== state.tokens.detail || state.ui.mini) return
+    }
     const info = await api('detail', { id: ownerId, match: m.id })
     if (token !== state.tokens.detail || state.current?.player?.id !== ownerId || state.ui.mini) return
     const roster = [...(info.team || []), ...(info.enemy || [])]
     const subject = roster.find(v => v.id && v.id === ownerId)
-    if (subject) {
-      m.finalHit = subject.finalHit
-      m.partyNames = partyNames(subject, roster)
-      renderMatches()
-      $('matches').querySelector('button[data-index="' + index + '"]')?.focus({ preventScroll: true })
-    }
+    if (subject) updateMatchRow(index, { finalHit: subject.finalHit, partyNames: partyNames(subject, roster) })
     state.detail = info
     state.scoreSort = { key: '', dir: 'desc' }
     state.errors.detail = ''
@@ -574,6 +629,7 @@ async function showDetail(index) {
 
 function restoreFromStack(depth) {
   if (!state.stack.length) return
+  stopRowReads()
   const targetIndex = depth == null ? state.stack.length - 1 : Math.max(0, Math.min(depth, state.stack.length - 1))
   const prev = state.stack[targetIndex]
   state.stack.length = targetIndex
@@ -593,6 +649,7 @@ function restoreFromStack(depth) {
   state.busy.chainId = ''
   renderAll()
   $('main').scrollTop = prev.scroll
+  fillMatchRows().catch(dialogError)
   if (state.detail) renderScore()
 }
 
@@ -1198,6 +1255,8 @@ addEventListener('desktop', e => {
       toast('')
     }
     state.ui.mini = Boolean(info.mini)
+    if (state.ui.mini) stopRowReads()
+    else fillMatchRows().catch(dialogError)
     state.ui.pin = Boolean(info.pin)
     state.ui.maximized = Boolean(info.maximized)
     state.ui.hotkeyIssue = info.hotkeyIssue || ''

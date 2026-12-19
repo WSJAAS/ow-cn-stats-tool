@@ -71,7 +71,19 @@ func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 			players = append(players, map[string]any{"bnetId": p, "customerToken": tok, "name": n, "heroName": []string{"天使", "猎空", "雾子", "莱因哈特", "半藏"}[i%5], "heroDamage": 3921 + i*751, "kill": 15 + i, "finalHit": []int{0, 12, 3, 5, 7, 4, 8, 1, 6, 10}[i], "assist": 18 - i, "death": 4 + i, "cure": 10452 - i*42, "resistDamage": i * 465, "damageTaken": 4721, "healingTaken": 3629, "rankInfo": map[string]any{"rankName": "Diamond", "rankSubTier": 3}})
 		}
-		players[1]["friendBnetIds"] = []int{12345, 40002}
+		switch r.URL.Query().Get("matchId") {
+		case "10":
+			players[1]["friendBnetIds"] = []int{12345, 40002}
+		case "11":
+			players[0]["finalHit"] = 11
+		case "12":
+			players[0]["finalHit"] = 15
+			players[0]["friendBnetIds"] = []int{45678, 40002, 40003}
+		case "13":
+			delete(players[0], "finalHit")
+		default:
+			players[0]["finalHit"] = 4
+		}
 		value = map[string]any{"mapName": "国王大道", "matchRet": 1, "gameTimeSec": 804, "teamScore": 3, "opponentScore": 2, "teammateList": players[:5], "enemyList": players[5:], "teamBanHeroGuids": []string{"207165582859042819"}}
 	default:
 		return nil, errors.New("测试未授权的接口")
@@ -176,6 +188,12 @@ func TestDesktopWorkflow(t *testing.T) {
 			"click:manual",
 			"js:document.querySelector('#role').value='12345';document.querySelector('#token').value='fixture';document.querySelector('#authForm').requestSubmit()",
 			"wait:document.querySelectorAll('button.matchRow').length===9",
+			"js:window.firstMatch=document.querySelector('button.matchRow');window.rowHeight=firstMatch.offsetHeight",
+			"wait:[...document.querySelectorAll('button.matchRow .finalHit')].map(el=>el.textContent).join(',')==='0,11,15,—,4,4,4,4,4'",
+			"assert:!document.querySelector('#score').open && firstMatch===document.querySelector('button.matchRow') && firstMatch.offsetHeight===rowHeight",
+			"assert:firstMatch.querySelector('.partyBadge')?.title.includes('海上来风') && !document.querySelectorAll('button.matchRow')[1].querySelector('.partyBadge')",
+			"assert:[...document.querySelectorAll('button.matchRow')].every(r=>r.offsetHeight===rowHeight && r.children[3].classList.contains('finalHit'))",
+			"js:document.getElementById('matches').scrollIntoView()", "shot:list-light", "js:document.querySelector('main').scrollTop=0",
 			"js:document.getElementById('toast').hidden=true", "shot:light", "click:favorite", "wait:document.querySelector('.player .starred')",
 			"click:note", "js:document.querySelector('#note').value='好友';document.querySelector('#noteForm').requestSubmit()",
 			"wait:document.querySelector('.player .note')?.textContent==='好友'",
@@ -183,6 +201,7 @@ func TestDesktopWorkflow(t *testing.T) {
 			"wait:document.querySelectorAll('button.matchRow').length===5",
 			"js:document.querySelector('#heroFilter').value='天使';document.querySelector('#heroFilter').dispatchEvent(new Event('change',{bubbles:true}))",
 			"assert:document.querySelectorAll('button.matchRow').length===2 && document.querySelectorAll('button.matchRow')[1].dataset.index==='3'",
+			"assert:[...document.querySelectorAll('button.matchRow .finalHit')].map(el=>el.textContent).join(',')==='0,—'",
 			"js:document.querySelector('#heroFilter').value='';document.querySelector('#heroFilter').dispatchEvent(new Event('change',{bubbles:true}))",
 			"js:document.querySelector('[data-act=\"matchResult\"][data-val=\"all\"]').click()",
 			"wait:document.querySelectorAll('button.matchRow').length===9",
@@ -201,19 +220,20 @@ func TestDesktopWorkflow(t *testing.T) {
 			"shot:detail",
 			"js:document.querySelector('#score [data-sort=\"heal\"]').click()",
 			"click:chain", "wait:document.querySelector('.player h1')?.textContent.includes('海上来风') && document.querySelector('button.matchRow') && document.querySelector('#progress').hidden",
-			"assert:!document.querySelector('.matchFacts')",
+			"wait:document.querySelector('button.matchRow .finalHit')?.textContent==='12' && document.querySelector('.matchRow .partyBadge')?.title.includes('蓝色信号')",
 			"click:detail", "wait:document.querySelector('#score').open",
 			"assert:document.querySelector('#score .self .playerLink')?.textContent.includes('北港夜航') && document.querySelector('.subject .playerBadge')?.textContent==='查看中' && document.querySelector('.subject .partyBadge')",
 			"shot:party-peer", "click:scoreClose",
-			"assert:document.querySelector('.matchFacts')?.textContent.includes('最后一击 12') && document.querySelector('.matchFacts')?.textContent.includes('蓝色信号')",
+			"assert:document.querySelector('button.matchRow .finalHit')?.textContent==='12'",
 			"click:back", "wait:document.querySelector('#score').open", "assert:document.querySelector('#score th[aria-sort=\"descending\"] [data-sort=\"heal\"]')", "click:scoreClose",
-			"assert:document.querySelectorAll('.matchFacts').length===1 && document.querySelector('.matchFacts')?.textContent.includes('最后一击 0') && document.querySelector('.matchFacts')?.textContent.includes('海上来风') && !document.querySelector('.matchFacts')?.textContent.includes('蓝色信号')",
+			"assert:document.querySelector('.matchRow .finalHit')?.textContent==='0' && document.querySelector('.matchRow .partyBadge')?.title.includes('海上来风') && !document.querySelector('.matchRow .partyBadge')?.title.includes('蓝色信号')",
 			"click:settings", "wait:document.activeElement?.id==='panelTitle' && !!document.querySelector('#selScale')",
 			"click:check", "wait:document.querySelector('#formInfo')?.textContent.includes('有效') && !document.querySelector('#formError')?.textContent",
 			"js:document.querySelector('#selTheme').value='dark';document.querySelector('#selScale').value='large';document.querySelector('#settingsForm').requestSubmit()",
 			"wait:document.documentElement.dataset.theme==='dark' && document.documentElement.dataset.scale==='large'",
 			"click:settings", "js:document.querySelector('#selScale').value='auto';document.querySelector('#settingsForm').requestSubmit()",
 			"wait:document.documentElement.dataset.scale==='auto'", "js:document.getElementById('toast').hidden=true", "shot:dark",
+			"js:document.getElementById('matches').scrollIntoView()", "shot:list-dark", "js:document.querySelector('main').scrollTop=0",
 			"click:detail", "wait:document.querySelector('#score').open", "shot:party-dark", "click:scoreClose",
 			"click:mini", "wait:document.body.classList.contains('mini') && !!document.querySelector('#resize svg')", "shot:mini",
 			"wait:document.querySelector('#miniBody').scrollHeight<=document.querySelector('#miniBody').clientHeight",
@@ -235,19 +255,32 @@ func TestDesktopWorkflow(t *testing.T) {
 
 func TestCompactScore(t *testing.T) {
 	nativeRun(t, web.Files, mockReports{}, func(a *App) error {
-		if err := onUI(a, func() error {
-			r := bounds(a.hwnd)
-			r.Right = r.Left + scale(720, dpiOf(a.hwnd))
-			r.Bottom = r.Top + scale(520, dpiOf(a.hwnd))
-			relocate(a.hwnd, r, 0)
-			return nil
-		}); err != nil {
+		if err := runSteps(a, "wait:document.querySelector('.welcome')", "click:manual",
+			"js:document.querySelector('#role').value='12345';document.querySelector('#token').value='fixture';document.querySelector('#authForm').requestSubmit()",
+			"wait:document.querySelectorAll('.matchRow .finalHit')[8]?.textContent==='4'",
+		); err != nil {
 			return err
 		}
+		for _, width := range []int32{1384, 931, 732, 720} {
+			if err := onUI(a, func() error {
+				r := bounds(a.hwnd)
+				r.Right = r.Left + scale(width, dpiOf(a.hwnd))
+				r.Bottom = r.Top + scale(520, dpiOf(a.hwnd))
+				relocate(a.hwnd, r, 0)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := runSteps(a, fmt.Sprintf("wait:innerWidth===%d", width),
+				"js:document.getElementById('matches').scrollIntoView()", fmt.Sprintf("shot:list-%d", width),
+				"assert:[...document.querySelectorAll('.matchRow,.matchRow .num,.matchRow .kdaCell,.matchRow .mapLine,.matchRow .grow small')].every(el=>el.scrollWidth<=el.clientWidth)",
+				"assert:[...document.querySelectorAll('.finalHit')].every(el=>Math.abs(el.getBoundingClientRect().right-document.querySelector('.matchRow.heading').children[3].getBoundingClientRect().right)<1)",
+			); err != nil {
+				return fmt.Errorf("列表宽度 %d: %w", width, err)
+			}
+		}
 		return runSteps(a,
-			"wait:innerWidth===720 && document.querySelector('.welcome')", "click:manual",
-			"js:document.querySelector('#role').value='12345';document.querySelector('#token').value='fixture';document.querySelector('#authForm').requestSubmit()",
-			"wait:document.querySelector('button.matchRow')", "click:detail", "wait:document.querySelector('#score').open",
+			"click:detail", "wait:document.querySelector('#score').open",
 			"shot:party-compact",
 			"assert:[...document.querySelectorAll('#score .tableWrap,#score .metricVal,#score .identity')].every(el=>el.scrollWidth<=el.clientWidth)",
 			"js:document.querySelector('#score .dialogBody').scrollTop=1000;document.querySelectorAll('#score [data-sort=finalHit]')[1].click()",
@@ -304,7 +337,32 @@ func TestLateResponses(t *testing.T) {
 			"js:document.querySelector('[data-mode=leisure]').click()",
 			"wait:document.querySelector('[data-mode=leisure].active')",
 			"js:releaseResponse()", "wait:document.querySelector('#progress').hidden",
-			"assert:!document.querySelector('#score').open && !document.querySelector('.matchFacts')",
+			"assert:!document.querySelector('#score').open && document.querySelectorAll('button.matchRow .finalHit').length===9",
+		}},
+		{"row-switch", []string{
+			`js:window.fetch=(url,options)=>{
+				if(url!=='/api/match-row')return actual(url,options)
+				if(window.releaseRow)return Promise.resolve(Response.json({finalHit:0}))
+				window.heldSignal=options.signal
+				return new Promise(resolve=>window.releaseRow=()=>resolve(Response.json({finalHit:'99',partyNames:['过期名单']})))
+			};document.querySelector('[data-mode=leisure]').click()`,
+			"wait:window.releaseRow && document.querySelector('[data-mode=leisure].active')",
+			"assert:document.querySelector('.finalHit').textContent==='…' && document.getElementById('progress').hidden",
+			"js:document.querySelector('[data-mode=sport]').click()",
+			"wait:window.heldSignal.aborted && document.querySelector('[data-mode=sport].active')",
+			"js:releaseRow()",
+			"wait:[...document.querySelectorAll('.matchRow .finalHit')].every(el=>el.textContent==='0') && !document.querySelector('.matchRow .partyBadge')",
+		}},
+		{"row-rate-limit", []string{
+			`js:window.rowRequests=0;window.fetch=(url,options)=>{
+				if(url!=='/api/match-row')return actual(url,options)
+				window.rowRequests++
+				return Promise.resolve(Response.json({error:'查询较频繁'},{status:429}))
+			};document.querySelector('[data-mode=leisure]').click()`,
+			"wait:document.querySelector('[data-mode=leisure].active') && [...document.querySelectorAll('.matchRow .finalHit')].every(el=>el.textContent==='—')",
+			"assert:rowRequests===1 && document.querySelectorAll('button.matchRow:enabled').length===9 && document.querySelector('.matchRow .finalHit').title.includes('重试')",
+			"js:window.fetch=actual", "click:refresh",
+			"wait:document.querySelector('.matchRow .finalHit').textContent==='0' && document.querySelector('.matchRow .partyBadge')",
 		}},
 		{"cancel-chain", []string{
 			"click:detail", "wait:document.querySelector('#score').open",

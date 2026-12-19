@@ -97,11 +97,45 @@ func (c *Client) Matches(ctx context.Context, id, mode string, page int, refresh
 	}
 	return rows, nil
 }
-func (c *Client) Detail(ctx context.Context, id, matchID string, refresh bool) (Detail, error) {
+
+func (c *Client) matchInfo(ctx context.Context, id, matchID string, refresh bool) (object, error) {
 	if matchID == "" || len(matchID) > 128 {
-		return Detail{}, ErrFormat
+		return nil, ErrFormat
 	}
-	data, e := asObject(c.customer(ctx, id, "queryMatchInfo", url.Values{"matchId": {matchID}}, refresh))
+	return asObject(c.customer(ctx, id, "queryMatchInfo", url.Values{"matchId": {matchID}}, refresh))
+}
+
+type RowStats struct {
+	FinalHit   string   `json:"finalHit"`
+	PartyNames []string `json:"partyNames"`
+}
+
+// A list read shares the match cache without adding the roster to the player index.
+func (c *Client) MatchRow(ctx context.Context, id, matchID string, refresh bool) (RowStats, error) {
+	data, err := c.matchInfo(ctx, id, matchID, refresh)
+	if err != nil {
+		return RowStats{}, err
+	}
+	for _, key := range []string{"teammateList", "enemyList"} {
+		team := c.participants(data.items(key), false)
+		for _, player := range team {
+			if player.ID != id {
+				continue
+			}
+			stats := RowStats{FinalHit: player.FinalHit}
+			for _, mate := range team {
+				if mate.Name != "" && slices.Contains(player.PartyWith, mate.ID) {
+					stats.PartyNames = append(stats.PartyNames, mate.Name)
+				}
+			}
+			return stats, nil
+		}
+	}
+	return RowStats{}, nil
+}
+
+func (c *Client) Detail(ctx context.Context, id, matchID string, refresh bool) (Detail, error) {
+	data, e := c.matchInfo(ctx, id, matchID, refresh)
 	if e != nil {
 		return Detail{}, e
 	}
@@ -116,8 +150,8 @@ func (c *Client) Detail(ctx context.Context, id, matchID string, refresh bool) (
 	}
 	d := Detail{
 		Match:     c.catalog.match(data),
-		Team:      c.participants(data.items("teammateList")),
-		Enemy:     c.participants(data.items("enemyList")),
+		Team:      c.participants(data.items("teammateList"), true),
+		Enemy:     c.participants(data.items("enemyList"), true),
 		Bans:      bans("teamBanHeroGuids"),
 		EnemyBans: bans("enemyBanHeroGuids"),
 	}
@@ -129,11 +163,13 @@ func (c *Client) Detail(ctx context.Context, id, matchID string, refresh bool) (
 }
 
 // Keep only direct pairs on the same side. Either participant can supply the link.
-func (c *Client) participants(rows []object) []Participant {
+func (c *Client) participants(rows []object, remember bool) []Participant {
 	team := make([]Participant, len(rows))
 	byID := make(map[string]int, len(rows))
 	for i, row := range rows {
-		c.remember(row)
+		if remember {
+			c.remember(row)
+		}
 		team[i] = Participant{Player: row.player(), Stats: c.catalog.stats(row)}
 		if id := team[i].ID; id != "" && id != "0" {
 			byID[id] = i
