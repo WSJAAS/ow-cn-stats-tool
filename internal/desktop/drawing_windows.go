@@ -19,13 +19,13 @@ type palette struct {
 
 var lightColors = palette{
 	rgb(0xf2f6fb), rgb(0xffffff), rgb(0xf0f4f9), rgb(0xdce5ef), rgb(0x172d49), rgb(0x526982),
-	rgb(0x225bd7), rgb(0xe6efff), rgb(0x08795b), rgb(0xe1f6ed), rgb(0xb8374e), rgb(0xffecef), rgb(0x8b5900)}
+	rgb(0x225bd7), rgb(0xe6efff), rgb(0x08795b), rgb(0xd8f5e3), rgb(0xb8374e), rgb(0xffe1e4), rgb(0x8b5900)}
 var darkColors = palette{
 	rgb(0x101926), rgb(0x192638), rgb(0x223348), rgb(0x31465d), rgb(0xe5eefc), rgb(0xa1b4cd),
-	rgb(0x8fb7ff), rgb(0x233f68), rgb(0x62e0b7), rgb(0x163e39), rgb(0xff93a2), rgb(0x482c3b), rgb(0xffcc63)}
+	rgb(0x8fb7ff), rgb(0x233f68), rgb(0x62e0b7), rgb(0x123f32), rgb(0xff93a2), rgb(0x502832), rgb(0xffcc63)}
 
 func (u *nativeUI) applyTheme() {
-	u.animations = clientAnimationsEnabled()
+	u.animations = !u.a.prefs.ReduceMotion && clientAnimationsEnabled()
 	dark := u.a.prefs.Theme == "dark"
 	if u.a.prefs.Theme == "system" {
 		k, err := registry.OpenKey(registry.CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", registry.QUERY_VALUE)

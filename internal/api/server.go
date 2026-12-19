@@ -102,9 +102,9 @@ func (s *Server) Handler(origin, secret string, assets fs.FS) http.Handler {
 				code = 503
 			case errors.Is(e, dashen.ErrBusy):
 				code = 429
-			case errors.Is(e, errLocal):
+			case errors.Is(e, errLocal), errors.Is(e, errArchiveUnavailable), errors.Is(e, errArchiveWrite), errors.Is(e, errArchiveRead):
 				code = 500
-			case errors.Is(e, errChanged):
+			case errors.Is(e, errChanged), errors.Is(e, errArchiveChanged):
 				code = 409
 			case errors.Is(e, dashen.ErrPrivate):
 				code = 403
@@ -122,6 +122,8 @@ func failure(w http.ResponseWriter, code int, reason string) {
 
 func (s *Server) route(ctx context.Context, route string, p input) (any, error) {
 	switch route {
+	case "archives", "archive-read", "archive-delete", "archives-clear":
+		return s.archives.local(ctx, route, p)
 	case "logs":
 		return s.Log.Status(), nil
 	case "logs-export":
@@ -222,6 +224,7 @@ func (s *Server) route(ctx context.Context, route string, p input) (any, error) 
 func (s *Server) online(ctx context.Context, route string, p input) (any, error) {
 	s.mu.Lock()
 	client, generation := s.client, s.indexGeneration
+	archiveStamp := s.archives.stamp(ctx)
 	ownName, owner := s.name, s.owner
 	s.mu.Unlock()
 	if client == nil {
@@ -297,7 +300,9 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 	if err == dashen.ErrExpired {
 		s.Log.Record("session-lost", "expired", 0, 0, 0)
 		s.revision++
+		s.archives.invalidate()
 		s.client = nil
+		s.owner = ""
 		s.name = ""
 		s.notice = err.Error()
 		if auth.Clear(s.path()) != nil {
@@ -326,7 +331,14 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 	if err == nil && route == "check" && checkedName != "" {
 		s.name = checkedName
 	}
+	// Self is a hint on the profile route only. Other requests must match
+	// the actual player ID obtained from the authenticated card.
+	record := err == nil && !s.prefs.DisableArchive && s.owner != "" &&
+		((route == "profile" && p.Self) || (route != "profile" && route != "check" && p.ID == s.owner))
 	s.mu.Unlock()
+	if record {
+		s.archives.record(ctx, archiveStamp, p, result)
+	}
 	if err != nil {
 		s.Event(route + "-failed")
 		return nil, err

@@ -324,18 +324,29 @@ func matchColumns(w int) [7]int {
 	return [7]int{w - hero - kda - hits - 3*n, hero, kda, hits, n, n, n}
 }
 
-func (u *nativeUI) resultPill(x, y int, result string) {
-	bg, ink := u.c.soft, u.c.muted
+// Results share one background palette in live, mini and archived views.
+func (u *nativeUI) outcome(result string) (bg, ink colorRef) {
 	switch result {
 	case "胜":
-		bg, ink = u.c.goodBg, u.c.good
+		return u.c.goodBg, u.c.good
 	case "负":
-		bg, ink = u.c.badBg, u.c.bad
+		return u.c.badBg, u.c.bad
 	case "平":
-		bg, ink = u.c.tint, u.c.accent
+		if u.c == darkColors {
+			return rgb(0x504117), rgb(0xffda60)
+		}
+		return rgb(0xffefae), rgb(0x805400)
 	}
-	u.box(x, y, 28, 28, 8, bg)
-	u.center(x, y, 28, 28, -14, ink, dash(result))
+	return u.c.surface, u.c.muted
+}
+
+func (u *nativeUI) outcomeRow(x, y, w, h int, result string, hot bool) colorRef {
+	bg, ink := u.outcome(result)
+	if hot {
+		bg = mixMiniColor(bg, ink, 0.1)
+	}
+	u.box(x, y, w, h-1, 5, bg)
+	return bg
 }
 
 func (u *nativeUI) drawMatches(x, y, w int) int {
@@ -397,7 +408,7 @@ func (u *nativeUI) drawMatches(x, y, w int) int {
 		cols := matchColumns(w - 40)
 		u.box(x+8, head+top, w-16, 30, 6, u.c.soft)
 		left := x + 12
-		for i, label := range []string{"结果 / 地图", "英雄 / 比分", "击杀 / 助攻 / 死亡", "最后一击", "伤害", "治疗", "抵挡"} {
+		for i, label := range []string{"位置 / 地图", "英雄 / 比分", "击杀 / 助攻 / 死亡", "最后一击", "伤害", "治疗", "抵挡"} {
 			if i == 2 && cols[i] < 110 {
 				label = "击 / 助 / 死"
 			}
@@ -454,18 +465,12 @@ func (u *nativeUI) drawMatchSummary(x, y, w int) {
 		rows[i] = row.Match
 	}
 	s := summarize(rows)
-	label := fmt.Sprintf("本页 %d 场 · %d胜 %d负", len(rows), s.wins, s.losses)
-	if s.draws > 0 {
-		label += fmt.Sprintf(" %d平", s.draws)
-	}
+	label := fmt.Sprintf("本页 %d 场", len(rows))
 	if s.winRate != "—" {
 		label += " · 胜率 " + s.winRate
 	}
 	if s.kda != "—" {
 		label += " · 综合 KDA " + s.kda
-	}
-	if s.streak >= 2 {
-		label += fmt.Sprintf(" · %d连%s", s.streak, s.streakType)
 	}
 	room := w
 	if len(rows) > 1 {
@@ -494,17 +499,25 @@ func (u *nativeUI) drawMatchSummary(x, y, w int) {
 			})
 			right -= 8
 		}
-		right -= 128
-		for i, result := range []string{"", "胜", "负"} {
-			id, label, style := result, result, "plain"
-			if result == "" {
-				id, label = "all", "全部"
+		right -= 170
+		style := "plain"
+		if u.result == "" {
+			style = "active"
+		}
+		u.button("result-all", "全部", right, filterY, 46, 30, style, func() { u.setResultFilter("") })
+		for i, result := range []string{"胜", "负", "平"} {
+			count := []int{s.wins, s.losses, s.draws}[i]
+			left := right + 50 + 40*i
+			bg, ink := u.outcome(result)
+			hot := u.hit("result-"+result, fmt.Sprintf("%s · %d 场", result, count), left, y, 36, 30, func() { u.setResultFilter(result) })
+			if hot {
+				bg = mixMiniColor(bg, ink, 0.1)
 			}
+			u.box(left, y, 36, 30, 6, bg)
+			u.center(left, y, 36, 30, -13, ink, strconv.Itoa(count))
 			if u.result == result {
-				style = "active"
+				u.box(left+5, y+27, 26, 3, 1, ink)
 			}
-			left := right + []int{0, 52, 92}[i]
-			u.button("result-"+id, label, left, filterY, []int{48, 36, 36}[i], 30, style, func() { u.result = result; u.scroll = min(u.scroll, u.matchOffset); u.redraw() })
 		}
 		room = right - x - 4
 	}
@@ -513,7 +526,19 @@ func (u *nativeUI) drawMatchSummary(x, y, w int) {
 		short = strings.Replace(short, "综合 KDA", "KDA", 1)
 	}
 	u.text(x+4, y, room-4, 30, 13, u.c.ink, short)
+	if s.streak >= 2 {
+		label += fmt.Sprintf(" · %d连%s", s.streak, s.streakType)
+	}
 	u.hit("trend", label, x, y, room, 30, nil)
+}
+
+func (u *nativeUI) setResultFilter(result string) {
+	if u.result == result {
+		result = ""
+	}
+	u.result = result
+	u.scroll = min(u.scroll, u.matchOffset)
+	u.redraw()
 }
 
 func (u *nativeUI) drawMatchRow(x, y, w, h, index int, cols [7]int) {
@@ -525,7 +550,7 @@ func (u *nativeUI) drawMatchRow(x, y, w, h, index int, cols [7]int) {
 	if dur := matchDuration(row.Duration); dur != "" {
 		when += " · " + dur
 	}
-	hint := dash(row.Map) + " · " + dash(row.Hero) + " · " + when
+	hint := dash(row.Result) + " · " + dash(row.Map) + " · " + dash(row.Hero) + " · " + when
 	if len(row.party) > 0 {
 		hint += "\n开黑队友 " + strings.Join(row.party, "、")
 	}
@@ -536,12 +561,10 @@ func (u *nativeUI) drawMatchRow(x, y, w, h, index int, cols [7]int) {
 	if row.ID != "" && !u.listBusy {
 		open = func() { u.showDetail(index) }
 	}
-	if u.hit("detail-"+strconv.Itoa(index), hint, x+8, y, w-16, h, open) && open != nil {
-		u.box(x+8, y, w-16, h, 6, u.c.tint)
-	}
-	u.box(x+12, y+h-1, w-24, 1, 0, u.c.edge)
+	hot := u.hit("detail-"+strconv.Itoa(index), hint, x+8, y, w-16, h, open)
+	u.outcomeRow(x+8, y, w-16, h, row.Result, hot && open != nil)
 	left := x + 12
-	u.resultPill(left, y+(h-28)/2, row.Result)
+	u.drawRole(row.RoleType, left+1, y+(h-28)/2, 28)
 	mapW := cols[0] - 44
 	if len(row.party) > 0 {
 		mapW -= 56
@@ -598,12 +621,13 @@ func (u *nativeUI) drawScore(w, h int) {
 	a := analyzeScore(d, u.profile.Player.ID)
 	x, bodyW := 16, w-32
 	head := 56
-	u.resultPill(x, 14, d.Result)
+	u.outcomeRow(0, 0, w, head-4, d.Result, false)
+
 	title := d.Map
 	if title == "" {
 		title = "单局明细"
 	}
-	u.text(x+40, 0, bodyW-240, head, -19, u.c.ink, title+"　"+matchScore(d.Match)+"　·　"+modeLabel(u.mode))
+	u.text(x, 0, bodyW-200, head, -19, u.c.ink, title+"　"+matchScore(d.Match)+"　·　"+modeLabel(u.mode))
 	status := matchDuration(d.Duration)
 	if u.chainBusy {
 		status = "正在读取玩家…"
@@ -834,9 +858,12 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 		u.text(left, y+23, cols.hero-4, 20, 12, u.c.muted, dash(p.Rank))
 	} else {
 		u.text(left, y, cols.hero-4, h, 13, u.c.ink, dash(p.Hero))
-		_, color := rankColor(p.Rank)
-		u.box(left+cols.hero, y+h/2-3, 6, 6, 3, color)
-		u.text(left+cols.hero+10, y, cols.rank-12, h, 13, u.c.muted, dash(p.Rank))
+		offset := 0
+		if idx := rankIndex(p.Rank); idx >= 0 {
+			u.rankArt(idx, left+cols.hero, y+(h-26)/2, 26)
+			offset = 29
+		}
+		u.text(left+cols.hero+offset, y, cols.rank-offset-1, h, 13, u.c.muted, dash(p.Rank))
 	}
 	u.hit("hero-"+p.ID, heroHint, left, y, cols.hero+cols.rank, h, nil)
 	left += cols.hero + cols.rank

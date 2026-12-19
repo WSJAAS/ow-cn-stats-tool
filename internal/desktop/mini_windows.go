@@ -137,10 +137,7 @@ func (u *nativeUI) miniRoleText(i int) (value, hint string) {
 		return "—", "已读取的休闲对局中暂无" + name + "记录"
 	}
 	sum := summarize(rows)
-	value = fmt.Sprintf("%d胜 %d负", sum.wins, sum.losses)
-	if sum.draws != 0 || sum.wins+sum.losses != len(rows) {
-		value = "胜率 " + sum.winRate
-	}
+	value = sum.winRate
 	return value, fmt.Sprintf("休闲 · %s近 %d 场\n胜率 %s  KDA %s", name, len(rows), sum.winRate, sum.kda)
 }
 
@@ -165,29 +162,24 @@ func (u *nativeUI) drawMiniRoles(w, y, h int, f miniFrame) {
 		if amount > 0 {
 			u.box(x+6, y+h-3, width-12, 2, 1, mixMiniColor(bg, u.c.accent, amount))
 		}
-		ink := u.c.muted
-		if selected {
-			ink = u.c.accent
-		}
 		cy := y + h/2
-		if u.targetMode() == "sport" {
-			u.emblem(x+2, cy-20, value)
-			u.text(x+39, cy-19, width-41, 18, 12, ink, roleNames[i])
-			u.text(x+39, cy-2, width-41, 20, -14, u.c.ink, value)
+		if tier := rankIndex(value); tier >= 0 && u.targetMode() == "sport" {
+			u.drawRole(key, x+2, cy-15, 30)
+			u.rankArt(tier, x+34, cy-13, 26)
+			u.center(x+60, cy-13, width-61, 26, -13, u.c.ink, strings.ReplaceAll(value, " ", ""))
 		} else {
-			u.center(x, cy-19, width, 18, 12, ink, roleNames[i])
-			u.center(x, cy-2, width, 20, -14, u.c.ink, value)
+			u.roleIcon(i, x+3, cy-18)
+			u.center(x+39, cy-13, width-42, 26, -14, u.c.ink, value)
 		}
 	}
 }
 
 func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame) {
 	head := min(30, max(23, h-66))
-	scope := miniRoleName(u.miniRole)
 	busy := u.listBusy || u.profileBusy
-	label := scope + " · 近况"
+	label := "近期对局"
 	if len(rows) > 0 {
-		label = fmt.Sprintf("%s · 近%d场", scope, len(rows))
+		label = fmt.Sprintf("近 %d 场", len(rows))
 	}
 	if u.miniRole != "" {
 		u.hit("miniAll", "清除位置筛选 · Alt+0", 8, y, 93, head, func() { u.selectMiniRole("") })
@@ -196,7 +188,7 @@ func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame)
 	if busy {
 		label = "正在更新…"
 	} else if u.miniSearching {
-		label = scope + " · 补读中"
+		label = "补读中…"
 	}
 	u.text(10, y, 100, head, -12, u.c.accent, label)
 	if len(rows) > 0 {
@@ -220,9 +212,9 @@ func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame)
 	case u.reportError != "" || u.miniMoreError != "":
 		text = "暂时无法加载更多对局"
 	case u.miniLimited:
-		text = "已读对局中没有更多" + miniRoleName(u.miniRole) + "记录"
+		text = "已读对局中没有更多该位置的记录"
 	case u.miniRole != "" && len(rows) == 0:
-		text = "暂无" + miniRoleName(u.miniRole) + "对局，点选中位置返回全部"
+		text = "暂无该位置对局，再点选中图标返回全部"
 	case len(rows) > 0:
 		text = fmt.Sprintf("仅有 %d 场可用记录", len(rows))
 	}
@@ -230,7 +222,7 @@ func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame)
 }
 
 func miniMatchHint(m dashen.Match, mode string) string {
-	label := modeLabel(mode)
+	label := modeLabel(mode) + " · " + dash(m.Result)
 	if m.RoleType != "" {
 		label += " · " + miniRoleName(m.RoleType)
 	}
@@ -246,11 +238,7 @@ func (u *nativeUI) drawMiniRow(w, y, h int, m dashen.Match, p float64, busy bool
 		open = func() { u.openMiniMatch(m.ID) }
 	}
 	hot := u.hit("miniMatch-"+m.ID, miniMatchHint(m, u.recentMode), 8, y, w-16, h, open)
-	bg := u.c.surface
-	if hot && open != nil {
-		bg = u.c.tint
-		u.box(8, y, w-16, h, 6, bg)
-	}
+	bg := u.outcomeRow(8, y, w-16, h, m.Result, hot && open != nil)
 	// Ease the text into the new row, leaving the hit region stationary.
 	if h >= 42 {
 		line := y + h/2 + 1
@@ -266,17 +254,7 @@ func (u *nativeUI) drawMiniRow(w, y, h int, m dashen.Match, p float64, busy bool
 	offset := int(math.Round((1 - p) * float64(min(4, (h-18)/2))))
 	y += offset
 	fade := func(fg colorRef) colorRef { return mixMiniColor(bg, fg, 0.35+0.65*p) }
-	pill, ink := u.c.soft, u.c.muted
-	switch m.Result {
-	case "胜":
-		pill, ink = u.c.goodBg, u.c.good
-	case "负":
-		pill, ink = u.c.badBg, u.c.bad
-	case "平":
-		pill, ink = u.c.tint, u.c.accent
-	}
-	u.box(13, y+(h-18)/2, 22, 18, 5, pill)
-	u.center(13, y, 22, h, -12, fade(ink), dash(m.Result))
+	u.drawRole(m.RoleType, 12, y+(h-20)/2, 20)
 	heroW := min(94, (w-40)/5)
 	u.text(41, y, heroW-2, h, -13, fade(u.c.ink), dash(m.Hero))
 	remaining := w - 41 - heroW - 114

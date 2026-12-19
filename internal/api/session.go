@@ -33,6 +33,7 @@ type Server struct {
 	attempt         uint64
 	revision        uint64
 	indexGeneration uint64
+	archives        archiveState
 	// Observe is optional and only receives fixed event names, never upstream data.
 	Observe    func(event string)
 	IndexIssue string
@@ -71,7 +72,7 @@ func (s *Server) Settings() config.Settings { s.mu.Lock(); defer s.mu.Unlock(); 
 func (s *Server) Session() map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return map[string]any{"signedIn": s.client != nil, "name": s.name, "notice": s.notice, "revision": s.revision, "settings": s.prefs, "indexIssue": s.IndexIssue}
+	return map[string]any{"signedIn": s.client != nil, "name": s.name, "notice": s.notice, "revision": s.revision, "settings": s.prefs, "indexIssue": s.IndexIssue, "archiveIssue": s.ArchiveIssue()}
 }
 func (s *Server) BeginLogin() uint64 { s.mu.Lock(); defer s.mu.Unlock(); s.attempt++; return s.attempt }
 func (s *Server) CancelLogin(n uint64) {
@@ -108,6 +109,7 @@ func (s *Server) Login(ctx context.Context, n uint64, c auth.Credential) error {
 	}
 	s.attempt++
 	s.revision++
+	s.archives.invalidate()
 	s.client = candidate
 	s.owner = ""
 	s.notice = ""
@@ -121,6 +123,7 @@ func (s *Server) logout() error {
 	defer s.mu.Unlock()
 	s.attempt++
 	s.revision++
+	s.archives.invalidate()
 	s.client = nil
 	s.owner = ""
 	s.name = ""
@@ -150,6 +153,9 @@ func (s *Server) setPrefs(ctx context.Context, p config.Settings) error {
 		return errLocal
 	}
 	s.mu.Lock()
+	if s.prefs.DisableArchive != p.DisableArchive {
+		s.archives.invalidate()
+	}
 	s.prefs = p
 	s.mu.Unlock()
 	return nil

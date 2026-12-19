@@ -14,9 +14,14 @@ import (
 // The UI, HWNDs and GDI objects belong to the STA. Workers only own their
 // request and deliver results back through App.post.
 type nativeUI struct {
-	motion     miniMotion
-	animations bool
-	miniRole   string
+	galleryState
+	rankIcons     [9][3]roleIcon
+	records       archiveView
+	savingArchive bool
+	squids        [3]roleIcon
+	motion        miniMotion
+	animations    bool
+	miniRole      string
 	canvas
 	reportState
 	panelState
@@ -92,7 +97,8 @@ func (u *nativeUI) expired(err error) bool {
 		return false
 	}
 	u.resetReports()
-	if u.panel != "scan" && u.panel != "manual" {
+	// Local archives, settings and the gallery remain usable offline.
+	if u.panel == "note" || u.panel == "" {
 		u.closePanels()
 	}
 	u.toast(u.sessionNotice)
@@ -100,6 +106,8 @@ func (u *nativeUI) expired(err error) bool {
 }
 func (u *nativeUI) close() {
 	u.stopMotion()
+	u.releaseRoles()
+	u.records.read.stop()
 	u.cancel()
 	u.cancelPanel()
 	u.resetReports()
@@ -163,6 +171,7 @@ func (u *nativeUI) notify(kind, message string) {
 }
 func (u *nativeUI) fetch(ctx context.Context, route string, p api.Input, done func(any, error)) {
 	a := u.a
+	ctx = a.backend.ArchiveContext(ctx)
 	a.cleanup.Add(1)
 	go func() {
 		defer a.cleanup.Done()
@@ -190,6 +199,11 @@ func (u *nativeUI) openPanel(name string) {
 	u.redraw()
 }
 func (u *nativeUI) closePanels() {
+	if u.panel == "archives" {
+		u.records.read.stop()
+		u.records = archiveView{}
+		u.timer(archiveTimer, 0)
+	}
 	if u.panel == "scan" && u.a.login != nil {
 		u.a.backend.Event("login-cancelled")
 		u.a.closeLogin()
@@ -290,18 +304,27 @@ func (u *nativeUI) forget(id string) {
 	})
 }
 func (u *nativeUI) purge() {
-	if !u.confirm("清空本地玩家记录", "删除全部收藏、备注、查询历史和同局索引。此操作无法撤销。") {
+	if u.panelBusy || !u.confirm("清空玩家索引", "删除全部收藏、备注、查询历史和同局索引。战绩档案和登录状态保留。此操作无法撤销。") {
 		return
 	}
-	u.resetReports()
+	id := u.panelID
+	u.panelBusy = true
 	u.fetch(u.ctx, "clear", api.Input{Confirm: true}, func(data any, err error) {
+		if u.panelID == id {
+			u.panelBusy = false
+		}
 		if err != nil {
 			u.toast(err.Error())
 			return
 		}
 		u.libSeq++
 		u.lib = data.(store.Library)
-		u.closePanels()
+		u.resetReports()
+		if u.panelID == id {
+			u.panelFeedback("已清空玩家索引，战绩档案保留。", false)
+		} else {
+			u.redraw()
+		}
 	})
 }
 func (u *nativeUI) logout() {

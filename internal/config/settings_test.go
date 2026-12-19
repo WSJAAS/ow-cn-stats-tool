@@ -10,7 +10,7 @@ import (
 func TestSettingsAndHotkeys(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
 	p := config.Load(file)
-	if p.MainKey != "" || p.MiniKey != "" || p.ExitOnClose || p.Theme != "system" || p.Scale != "auto" || p.Opacity != 100 {
+	if p.MainKey != "" || p.MiniKey != "" || p.ExitOnClose || p.Theme != "system" || p.Scale != "auto" || p.Opacity != 100 || p.DisableArchive || p.ReduceMotion {
 		t.Fatalf("首次启动 %+v", p)
 	}
 	p.MainKey = "Ctrl+Shift+O"
@@ -18,6 +18,7 @@ func TestSettingsAndHotkeys(t *testing.T) {
 	p.Theme = "dark"
 	p.Scale = "large"
 	p.Opacity = 70
+	p.DisableArchive, p.ReduceMotion = true, true
 	if e := config.Save(file, p); e != nil || p != config.Load(file) {
 		t.Fatal(e)
 	}
@@ -29,7 +30,7 @@ func TestSettingsAndHotkeys(t *testing.T) {
 	if e := os.WriteFile(file, []byte(`{"theme":"light","opacity":90}`), 0600); e != nil {
 		t.Fatal(e)
 	}
-	if legacy := config.Load(file); legacy.Scale != "auto" || legacy.Theme != "light" || legacy.Opacity != 90 {
+	if legacy := config.Load(file); legacy.Scale != "auto" || legacy.Theme != "light" || legacy.Opacity != 90 || legacy.DisableArchive || legacy.ReduceMotion {
 		t.Fatalf("旧版配置兼容性异常 %+v", legacy)
 	}
 	for _, bad := range []string{"O", "Alt+F4", "Shift+O", "Ctrl+Ctrl+O", "Ctrl+Shift+o", "Ctrl+A+B", "Win+Q"} {
@@ -38,8 +39,42 @@ func TestSettingsAndHotkeys(t *testing.T) {
 			t.Fatal("接受了无效或重复的热键", bad)
 		}
 	}
-	if e := os.WriteFile(file, []byte("{"), 0600); e != nil || config.Load(file) != config.Default() {
-		t.Fatal("损坏配置未恢复默认值")
+}
+
+func TestArchivePrivacyOnSettingsFallback(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "settings.json")
+	if got := config.Load(file); got != config.Default() {
+		t.Fatal("首次启动应使用正常默认设置", got)
+	}
+	paused := config.Default()
+	paused.DisableArchive = true
+	if got := config.Load(dir); got != paused {
+		t.Fatal("无法读取配置时应暂停自动归档", got)
+	}
+	for _, tc := range []struct {
+		name, raw string
+		want      config.Settings
+	}{
+		{"invalid opacity", `{"disableArchive":true,"opacity":69}`, paused},
+		{"invalid shortcut", `{"mainKey":"O","disableArchive":true}`, paused},
+		{"invalid theme", `{"theme":"unknown","disableArchive":false}`, config.Default()},
+		{"invalid type disabled", `{"scale":42,"disableArchive":true}`, paused},
+		{"invalid type enabled", `{"scale":42,"disableArchive":false}`, config.Default()},
+		{"invalid privacy", `{"disableArchive":"false"}`, paused},
+		{"null privacy", `{"disableArchive":null}`, paused},
+		{"null document", "null", paused},
+		{"broken document", `{"disableArchive":false,`, paused},
+		{"empty document", "", paused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(file, []byte(tc.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := config.Load(file); got != tc.want {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 

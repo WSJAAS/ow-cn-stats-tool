@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"ow-cn-stats-tool/internal/api"
+	"ow-cn-stats-tool/internal/archive"
 	"ow-cn-stats-tool/internal/config"
 	"ow-cn-stats-tool/internal/dashen"
 	"ow-cn-stats-tool/internal/store"
@@ -145,11 +146,17 @@ func (a *App) run(content windowContent, tr http.RoundTripper, observe func(stri
 		return errors.New("无法创建玩家索引（" + issue + "）。\n" + e.Error())
 	}
 	defer db.Close()
+	// A damaged or inaccessible archive must not prevent online use.
+	profiles, archiveErr := archive.Open(filepath.Join(a.dir, "profiles.db"))
+	if archiveErr == nil {
+		defer profiles.Close()
+	}
 	defer a.cleanup.Wait()
 	directory := dashen.NewCatalog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.backend = api.New(a.dir, db, directory, tr, a.command)
+	a.backend.SetArchive(profiles)
 	a.backend.IndexIssue = issue
 	if issue == "" {
 		a.backend.Log.Record("index", "ok", 0, 0, 0)

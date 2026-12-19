@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	lookupTimer = 11
-	toastTimer  = 12
-	tipTimer    = 13
-	motionTimer = 14
+	lookupTimer  = 11
+	toastTimer   = 12
+	tipTimer     = 13
+	motionTimer  = 14
+	archiveTimer = 15
 )
 
 var (
@@ -49,7 +50,7 @@ func (u *nativeUI) edit(id, initial, placeholder string, x, y, w, h int, secret 
 		}
 		e = &editControl{h: handle}
 		u.edits[id] = e
-		limit := map[string]uintptr{"query": 4096, "role": 20, "token": 16384, "note": 64, "keyMain": 28, "keyMini": 28}[id]
+		limit := map[string]uintptr{"query": 4096, "role": 20, "token": 16384, "note": 64, "keyMain": 28, "keyMini": 28, "archiveName": 128, "archiveMatch": 128}[id]
 		sendMessage.Call(handle, 0xc5, limit, 0)
 		comctl.NewProc("SetWindowSubclass").Call(handle, editCallback, 1, 0)
 	}
@@ -332,6 +333,10 @@ func (u *nativeUI) key(m *winMessage) bool {
 	}
 	switch m.W {
 	case 'K':
+		if keyHeld(0x11) && u.panel == "archives" {
+			u.focus(u.records.editID())
+			return true
+		}
 		if keyHeld(0x11) && u.panel == "" && u.detail == nil {
 			u.focus("query")
 			return true
@@ -346,7 +351,11 @@ func (u *nativeUI) key(m *winMessage) bool {
 		case u.results || edit == "query":
 			u.closeResults()
 			setFocus.Call(u.a.hwnd)
-		case u.panel == "logs":
+		case u.panel == "gallery":
+			u.closeGallery()
+		case u.panel == "archives":
+			u.archiveBack()
+		case u.panel == "logs" || u.panel == "about" || u.panel == "privacy":
 			u.openSettings()
 		case u.panel != "":
 			u.closePanels()
@@ -368,6 +377,10 @@ func (u *nativeUI) key(m *winMessage) bool {
 	case 13, 32:
 		if m.W == 32 && edit != "" {
 			return false
+		}
+		if edit == "archiveName" || edit == "archiveMatch" {
+			u.searchArchives()
+			return true
 		}
 		if edit == "query" {
 			u.lookup(true)
@@ -430,6 +443,11 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		setBrushColor.Call(w, uintptr(u.c.surface))
 		return first(stockObject.Call(18)), true
 	case 0x111:
+		if u.panel == "archives" && w>>16 == 0x300 {
+			if e := u.edits[u.records.editID()]; e != nil && e.h == l {
+				u.timer(archiveTimer, 200)
+			}
+		}
 		if e := u.edits["query"]; e != nil && e.h == l && (w>>16 == 0x300 || w>>16 == 0x100) {
 			u.query = u.value("query")
 			u.closeResults()
@@ -451,6 +469,12 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		case lookupTimer:
 			if u.focused() == "query" && !u.edits["query"].composing {
 				u.lookup(false)
+			}
+		case archiveTimer:
+			if u.panel == "archives" {
+				if e := u.edits[u.records.editID()]; e != nil && !e.composing {
+					u.searchArchives()
+				}
 			}
 		case toastTimer:
 			u.notice = ""
@@ -565,6 +589,9 @@ func editProc(h uintptr, msg uint32, w, l, id, data uintptr) uintptr {
 		switch msg {
 		case 0x10d, 0x10e: // WM_IME_STARTCOMPOSITION / END
 			e.composing = msg == 0x10d
+			if !e.composing && (key == "archiveName" || key == "archiveMatch") {
+				u.timer(archiveTimer, 200)
+			}
 			if key == "query" {
 				u.closeResults()
 				if !e.composing {

@@ -16,6 +16,10 @@ import (
 func (u *nativeUI) layout(w, h int) {
 	u.maxScroll, u.railWidth = 0, 0
 	switch {
+	case u.panel == "gallery":
+		u.drawGallery(w, h)
+	case u.panel == "archives":
+		u.drawArchives(w, h)
 	case u.panel == "scan":
 		u.drawScan(w, h)
 	case u.panel != "":
@@ -39,10 +43,14 @@ func (u *nativeUI) layout(w, h int) {
 		x := rail + (w-rail-width)/2
 		// Keep failures and their original action visible even at the end of a list.
 		bodyTop := top
-		if u.reportError != "" || u.sessionNotice != "" {
+		issue := u.a.backend.ArchiveIssue()
+		if u.reportError != "" || u.sessionNotice != "" || issue != "" {
 			message, action, label := u.reportError, u.retry, "重试"
 			if message == "" {
 				message, action, label = u.sessionNotice, u.openScan, "登录"
+				if message == "" {
+					message, action, label = issue, u.openArchives, "档案"
+				}
 			}
 			u.box(rail, top, w-rail, 44, 0, u.c.badBg)
 			u.text(x, top, width-84, 44, 14, u.c.bad, message)
@@ -95,7 +103,7 @@ func (u *nativeUI) layout(w, h int) {
 		u.logo(brand, 13, 32)
 		u.text(brand+40, 0, 92, top, -18, u.c.ink, productTitle)
 		start := max(brand+132, rail+pad)
-		end := min(w-300, start+630)
+		end := min(w-318, start+630)
 		hint := "战网名#编号"
 		if end-start > 302 {
 			hint = "战网名#编号，或本地昵称、备注"
@@ -112,16 +120,17 @@ func (u *nativeUI) layout(w, h int) {
 			if active {
 				style = "active"
 			}
-			u.button(id, label, w-282+i*68, 12, 64, 34, style, fn)
+			u.button(id, label, w-310+i*60, 12, 60, 34, style, fn)
 		}
-		button(0, "mini", "小窗", false, func() { u.a.show(true) })
+		button(0, "archives", "档案", false, u.openArchives)
+		button(1, "mini", "小窗", false, func() { u.a.show(true) })
 		pin := "置顶"
 		if u.a.pin {
 			pin = "已置顶"
 		}
-		button(1, "pin", pin, u.a.pin, func() { u.a.pin = !u.a.pin; u.a.applyTop(); u.redraw() })
-		button(2, "theme", map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[u.a.prefs.Theme], false, u.cycleTheme)
-		button(3, "settings", "设置", false, u.openSettings)
+		button(2, "pin", pin, u.a.pin, func() { u.a.pin = !u.a.pin; u.a.applyTop(); u.redraw() })
+		button(3, "theme", map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[u.a.prefs.Theme], false, u.cycleTheme)
+		button(4, "settings", "设置", false, u.openSettings)
 		if u.profileBusy || u.listBusy || u.detailBusy {
 			u.box(0, top-2, w, 2, 0, u.c.accent)
 		}
@@ -283,7 +292,7 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 		y += 44
 	}
 	u.drawAvatar(x, y, 46)
-	u.text(x+58, y, w-326, 26, -20, u.c.ink, p.Name)
+	u.text(x+58, y, w-406, 26, -20, u.c.ink, p.Name)
 	meta := []string{}
 	if p.Note != "" {
 		meta = append(meta, p.Note)
@@ -297,12 +306,20 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 	if profile.Hours != "" {
 		meta = append(meta, profile.Hours+" 小时")
 	}
-	u.text(x+58, y+26, w-318, 21, 13, u.c.muted, strings.Join(meta, "  ·  "))
-	u.hit("profileName", p.Name+"\n"+strings.Join(meta, "  ·  "), x+58, y, w-326, 48, nil)
+	u.text(x+58, y+26, w-406, 21, 13, u.c.muted, strings.Join(meta, "  ·  "))
+	u.hit("profileName", p.Name+"\n"+strings.Join(meta, "  ·  "), x+58, y, w-406, 48, nil)
 	fav, style := "☆ 收藏", "soft"
 	if p.Favorite {
 		fav, style = "★ 已收藏", "active"
 	}
+	label := "存入档案"
+	var save func()
+	if u.savingArchive {
+		label = "保存中…"
+	} else if !u.listBusy && !u.profileBusy {
+		save = u.saveCurrentArchive
+	}
+	u.button("saveArchive", label, x+w-342, y+7, 80, 32, "active", save)
 	u.button("favorite", fav, x+w-256, y+7, 78, 32, style, u.favorite)
 	u.button("note", "备注", x+w-172, y+7, 52, 32, "soft", u.openNote)
 	u.button("copy", "复制", x+w-114, y+7, 52, 32, "soft", u.copySummary)
@@ -332,14 +349,22 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 			u.box(xx, y+42, 1, 69, 0, u.c.edge)
 			xx += 12
 		}
-		u.emblem(xx, y+41, r.Current)
-		u.text(xx+43, y+38, 41, 24, 13, u.c.muted, roleNames[i])
-		u.text(xx+82, y+36, cw-98, 28, -17, u.c.ink, r.Current)
+		u.roleIcon(i, xx, y+43)
+		u.hit("role-"+roleKeys[i], roleNames[i], xx, y+40, 38, 40, nil)
+		u.text(xx+43, y+36, cw-98, 28, -17, u.c.ink, r.Current)
+		if rank := rankIndex(r.Current); rank >= 0 {
+			rx := xx + cw - 54
+			hot := u.hit("rankGallery-"+roleKeys[i], "查看图鉴 · "+rankOutfits[rank].name, rx, y+37, 40, 40, func() { u.openGallery(r.Current) })
+			if hot {
+				u.box(rx, y+37, 40, 40, 8, u.c.tint)
+			}
+			u.rankArt(rank, rx+2, y+39, 36)
+		}
 		peak := "最高 " + dash(r.Peak)
 		if r.Games != "" {
 			peak += "  ·  " + fmtInt(r.Games) + " 场"
 		}
-		u.text(xx+43, y+62, cw-56, 21, 12, u.c.muted, peak)
+		u.text(xx+43, y+62, cw-92, 21, 12, u.c.muted, peak)
 		win := statNumber(r.Win)
 		ink := u.c.accent
 		if win >= 55 {

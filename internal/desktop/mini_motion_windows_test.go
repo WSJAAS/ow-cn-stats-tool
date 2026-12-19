@@ -61,7 +61,7 @@ func TestMiniSummaryModeAndRole(t *testing.T) {
 	leisure := u.miniSummary()
 	card, hint := u.miniRoleText(0)
 	view := leisure + card + hint + miniMatchHint(rows[0], "leisure")
-	if strings.Contains(view, "钻石") || strings.Contains(view, "白金") || strings.Contains(view, "竞技") || !strings.Contains(leisure, "近1场") || card != "1胜 0负" {
+	if strings.Contains(view, "钻石") || strings.Contains(view, "白金") || strings.Contains(view, "竞技") || !strings.Contains(leisure, "近1场") || card != "100%" {
 		t.Fatal(view)
 	}
 	u.miniRole = "healer"

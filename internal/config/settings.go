@@ -56,27 +56,47 @@ func probeDirectory(root string) error {
 }
 
 type Settings struct {
-	Theme       string `json:"theme"`
-	Scale       string `json:"scale,omitempty"`
-	MainKey     string `json:"mainKey"`
-	MiniKey     string `json:"miniKey"`
-	Opacity     int    `json:"opacity"`
-	ExitOnClose bool   `json:"exitOnClose"`
-	Collapsed   bool   `json:"collapsed"`
+	Theme          string `json:"theme"`
+	Scale          string `json:"scale,omitempty"`
+	MainKey        string `json:"mainKey"`
+	MiniKey        string `json:"miniKey"`
+	Opacity        int    `json:"opacity"`
+	ExitOnClose    bool   `json:"exitOnClose"`
+	Collapsed      bool   `json:"collapsed"`
+	DisableArchive bool   `json:"disableArchive,omitempty"`
+	ReduceMotion   bool   `json:"reduceMotion,omitempty"`
 }
 
 func Default() Settings { return Settings{Theme: "system", Scale: "auto", Opacity: 100} }
 func Load(file string) Settings {
-	p := Default()
+	fallback := Default()
 	b, e := os.ReadFile(file)
-	if e != nil || json.Unmarshal(b, &p) != nil {
-		return Default()
+	if errors.Is(e, os.ErrNotExist) {
+		return fallback
+	}
+	// Read privacy separately so an invalid theme, opacity or hotkey cannot
+	// undo an opt-out. Only a missing field gets the legacy default.
+	var privacy *struct {
+		DisableArchive json.RawMessage `json:"disableArchive"`
+	}
+	if e != nil || json.Unmarshal(b, &privacy) != nil || privacy == nil {
+		fallback.DisableArchive = true
+		return fallback
+	}
+	switch string(privacy.DisableArchive) {
+	case "", "false":
+	case "true":
+		fallback.DisableArchive = true
+	default:
+		fallback.DisableArchive = true
+		return fallback
+	}
+	p := fallback
+	if json.Unmarshal(b, &p) != nil || p.Check() != nil {
+		return fallback
 	}
 	if p.Scale == "" {
 		p.Scale = "auto"
-	}
-	if p.Check() != nil {
-		return Default()
 	}
 	return p
 }
