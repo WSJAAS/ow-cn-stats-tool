@@ -6,6 +6,8 @@ import "unsafe"
 
 const (
 	wmNCHitTest       = 0x84
+	wmNCPaint         = 0x85
+	wmNCActivate      = 0x86
 	wmNCMouseMove     = 0xa0
 	wmNCLButtonDown   = 0xa1
 	wmNCLButtonUp     = 0xa2
@@ -73,6 +75,13 @@ func (a *App) toggleMaximize() {
 // to Windows 11 Snap Layouts while painting it ourselves.
 func (u *nativeUI) frameMessage(msg uint32, w, l uintptr) (uintptr, bool) {
 	switch msg {
+	case wmNCPaint:
+		// Our client area already fills the whole window, including the
+		// resize handles. A system frame here would cover the toolbar.
+		return 0, true
+	case wmNCActivate:
+		// Keep Windows activation bookkeeping but suppress its frame repaint.
+		return first(procDef.Call(u.a.hwnd, uintptr(msg), w, ^uintptr(0))), true
 	case wmNCHitTest:
 		return u.frameHit(l), true
 	case wmNCMouseMove, wmNCMouseLeave:

@@ -32,7 +32,7 @@ type windowContent interface {
 func (a *App) display() {
 	a.trayIcon(false)
 	if !a.tray {
-		a.startupNotice = "托盘不可用，关闭按钮将直接退出"
+		a.startupNotice = "系统托盘不可用，收起时将改为最小化"
 	}
 	a.register(a.prefs)
 	if issue := a.hotkeyIssue(); issue != "" {
@@ -348,7 +348,7 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 			a.notify("cancel", "已关闭扫码窗口，可以重新扫码或手动登录")
 			return 0
 		}
-		if a.prefs.ExitOnClose || !a.tray {
+		if a.prefs.ExitOnClose {
 			a.quit()
 		} else {
 			a.hide()
@@ -383,6 +383,10 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 			v.Resize()
 		}
 		if isMain {
+			a.setWindowIcons()
+			if a.ready {
+				a.trayIcon(false)
+			}
 			a.applyFrame()
 			if a.login != nil && a.login.hwnd != 0 {
 				a.layoutLogin()

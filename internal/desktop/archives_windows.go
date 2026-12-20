@@ -208,7 +208,15 @@ func (u *nativeUI) drawArchives(w, h int) {
 		u.confirmArchiveDeletion(w, h)
 		return
 	}
-	u.box(0, 0, w, 64, 0, u.c.surface)
+	u.box(0, 0, w, 64, 0, u.c.chrome)
+	if u.useD2D() {
+		glow := float32(0.45)
+		if u.c.dark {
+			glow = 0.65
+		}
+		u.d2d.drawTopGlow(12, 0, float32(w-24), 1.5, u.c.accent, u.c.cyan, glow)
+	}
+	u.hairline(0, 63, w, 1, u.c.edge)
 	right := headingRight(w, x+width, 15)
 	id := "panelClose"
 	if v.fromPrivacy != nil || v.id != "" {
@@ -217,8 +225,9 @@ func (u *nativeUI) drawArchives(w, h int) {
 	u.backButton(id, 16, 16)
 	left := max(x, 102)
 	if v.id == "" {
-		u.text(left, 0, 150, 64, -20, u.c.ink, "个人档案")
-		u.text(left+100, 0, right-left-112, 64, 13, u.c.muted, "本机保存  ·  可离线查看")
+		u.box(left, 24, 3, 16, 2, u.c.accent)
+		u.text(left+10, 0, 140, 64, -19, u.c.ink, "个人档案")
+		u.text(left+108, 0, right-left-112, 64, 12, u.c.muted, "本机 SQLite 离线保存 · 随时可查")
 		u.edit("archiveName", v.name, "战网名、昵称或玩家 ID", x, 77, width-156, 34, false)
 		u.button("archiveSearch", "查询", x+width-148, 77, 70, 34, "primary", u.searchArchives)
 		u.button("archiveReset", "全部", x+width-70, 77, 70, 34, "soft", func() { u.setValue("archiveName", ""); u.searchArchives() })
@@ -230,8 +239,8 @@ func (u *nativeUI) drawArchives(w, h int) {
 		u.archiveNotice(x, 78, width, 100)
 		return
 	}
-	u.text(left, 5, right-left-108, 30, -18, u.c.ink, card.Player.Name)
-	u.text(left, 32, right-left-108, 24, 12, u.c.muted, "ID "+v.id+"   ·   更新于 "+archiveUpdated(v.data.Updated))
+	u.text(left, 7, right-left-108, 28, -17, u.c.ink, card.Player.Name)
+	u.monoText(left, 34, right-left-108, 22, 11, u.c.muted, "ID "+v.id+"  ·  更新于 "+archiveUpdated(v.data.Updated))
 	if !u.panelBusy {
 		u.button("archiveDelete", "删除档案", right-90, 15, 90, 34, "danger", func() {
 			u.timer(archiveTimer, 0)
@@ -286,34 +295,41 @@ func (u *nativeUI) drawArchiveList(x, y, w, h int) {
 		if yy+rh < y || yy >= y+h {
 			continue
 		}
-		bg := u.c.surface
-		if u.hit("archive-"+p.ID, p.Name, x, yy, w-10, rh-6, func() {
+		hot := u.hit("archive-"+p.ID, p.Name, x, yy, w-10, rh-6, func() {
 			v.listScroll = u.scrollPanel
 			v.id = p.ID
 			u.loadArchive(1)
-		}) {
-			bg = u.c.tint
+		})
+		bg, edge := u.c.surface, u.c.edge
+		if hot {
+			bg, edge = u.c.elevated, u.c.accentRing
 		}
-		u.box(x, yy, w-10, rh-6, 10, bg)
-		u.box(x+14, yy+11, 38, 38, 19, u.c.tint)
+		u.borderBox(x, yy, w-10, rh-6, 9, bg, edge)
+		if u.useD2D() {
+			u.d2d.fillEllipse(float32(x+33), float32(yy+30), 18, 18, u.c.tint, 1)
+			u.d2d.strokeCircle(float32(x+33), float32(yy+30), 18, 1.25, u.c.accent, 0.7)
+		} else {
+			u.box(x+14, yy+11, 38, 38, 19, u.c.tint)
+		}
 		initial := "?"
 		if p.Name != "" {
 			initial = string([]rune(p.Name)[0])
 		}
-		u.center(x+14, yy+11, 38, 38, -16, u.c.accent, initial)
-		u.text(x+66, yy+6, w-455, 26, -15, u.c.ink, p.Name)
-		u.text(x+66, yy+31, w-455, 21, 12, u.c.muted, "ID  "+p.ID)
-		u.right(x+w-405, yy, 112, 60, -15, u.c.ink, fmt.Sprintf("%d 场", p.Count))
-		u.right(x+w-276, yy, 198, 60, 13, u.c.muted, archiveUpdated(p.Updated))
-		u.center(x+w-57, yy, 36, 60, 19, u.c.accent, "›")
+		u.center(x+15, yy+12, 36, 36, -15, u.c.accent, initial)
+		u.text(x+66, yy+7, w-455, 25, -15, u.c.ink, p.Name)
+		u.monoText(x+66, yy+32, w-455, 20, 11, u.c.muted, "ID "+p.ID)
+		u.monoRight(x+w-405, yy, 112, 60, -14, u.c.cyan, fmt.Sprintf("%d 场", p.Count))
+		u.monoRight(x+w-276, yy, 198, 60, 12, u.c.muted, archiveUpdated(p.Updated))
+		u.vectorIcon("chevronRight", x+w-46, yy+23, 14, u.c.accent)
 	}
 	done()
 	u.scrollbar(x+w-4, y, h, len(v.people)*rh, u.scrollPanel)
 }
 
 func (u *nativeUI) drawArchiveCard(x, y, w int, p dashen.Profile) {
-	u.box(x, y, w, 116, 12, u.c.surface)
-	u.text(x+14, y+4, 144, 28, -14, u.c.ink, "已存竞技资料")
+	u.card(x, y, w, 116, 10, true)
+	u.box(x+14, y+11, 3, 13, 2, u.c.accent)
+	u.text(x+23, y+4, 140, 28, -14, u.c.ink, "已存竞技资料")
 	meta := []string{}
 	if p.Title != "" {
 		meta = append(meta, p.Title)
@@ -325,31 +341,39 @@ func (u *nativeUI) drawArchiveCard(x, y, w int, p dashen.Profile) {
 		meta = append(meta, p.Hours+" 小时")
 	}
 	meta = append(meta, fmtInt(p.Games)+" 场", "胜率 "+fmtPct(p.Win))
-	u.right(x+156, y+4, w-172, 28, 13, u.c.muted, strings.Join(meta, "   ·   "))
+	u.monoRight(x+156, y+4, w-172, 28, 12, u.c.muted, strings.Join(meta, " · "))
+	gap := 8
+	cw := (w - 28 - 2*gap) / 3
 	for i, r := range rolesOf(&p) {
-		cw := (w - 20) / 3
-		xx := x + 10 + i*cw
-		if i > 0 {
-			u.box(xx-6, y+36, 1, 40, 0, u.c.edge)
-		}
-		u.roleIcon(i, xx, y+37)
-		u.text(xx+42, y+32, cw-88, 23, -15, u.c.ink, r.Current)
-		u.text(xx+42, y+55, cw-90, 20, 12, u.c.muted, "最高 "+dash(r.Peak)+"  ·  "+fmtPct(r.Win))
+		xx := x + 14 + i*(cw+gap)
+		u.borderBox(xx, y+34, cw, 44, 7, u.c.soft, u.c.edge)
 		if tier := rankIndex(r.Current); tier >= 0 {
-			u.rankArt(tier, xx+cw-43, y+33, 36)
+			if tierCol, ok := tiers[rankNames[tier]]; ok {
+				strength := float32(0.14)
+				if u.c.dark {
+					strength = 0.22
+				}
+				u.rankGlow(xx+1, y+35, cw-2, 42, 6, tierCol, float32(xx+cw-24), float32(y+56), 44, 30, strength)
+			}
 		}
-		u.hit("archiveRank-"+roleKeys[i], roleNames[i]+" · "+fmtInt(r.Games)+" 场  KDA "+dash(r.KDA), xx, y+32, cw-6, 44, nil)
+		u.drawIconAsset(roleKeys[i], xx+8, y+42, 28, u.c.ink)
+		u.text(xx+42, y+36, cw-88, 21, -14, u.c.ink, r.Current)
+		u.monoText(xx+42, y+57, cw-90, 18, 11, u.c.muted, "最高 "+dash(r.Peak)+" · "+fmtPct(r.Win))
+		if tier := rankIndex(r.Current); tier >= 0 {
+			u.rankArt(tier, xx+cw-40, y+39, 34)
+		}
+		u.hit("archiveRank-"+roleKeys[i], roleNames[i]+" · "+fmtInt(r.Games)+" 场  KDA "+dash(r.KDA), xx, y+34, cw, 44, nil)
 	}
 	heroes := []string{}
 	for _, r := range p.Heroes {
 		heroes = append(heroes, r.Name+" "+fmtInt(r.Games)+" 场")
 	}
-	line := "常用英雄    " + strings.Join(heroes, "    ")
+	line := "常用英雄   " + strings.Join(heroes, "   ·   ")
 	if len(heroes) == 0 {
 		line = "暂无常用英雄数据"
 	}
-	u.text(x+16, y+82, w-32, 26, 13, u.c.muted, line)
-	u.hit("archiveHeroes", line, x+16, y+82, w-32, 26, nil)
+	u.text(x+16, y+84, w-32, 26, 12, u.c.muted, line)
+	u.hit("archiveHeroes", line, x+16, y+84, w-32, 26, nil)
 }
 
 func (u *nativeUI) drawArchiveFilters(x, y, w int) {
@@ -366,19 +390,25 @@ func (u *nativeUI) drawArchiveFilters(x, y, w int) {
 	for i, k := range roleKeys {
 		xx := x + w - 164 + i*38
 		active := v.role == k
-		if u.hit("archiveRole-"+k, roleNames[i], xx, y, 36, 34, func() {
+		hot := u.hit("archiveRole-"+k, roleNames[i], xx, y, 36, 34, func() {
 			if v.role == k {
 				v.role = ""
 			} else {
 				v.role = k
 			}
 			u.searchArchives()
-		}) || active {
-			u.box(xx, y, 36, 34, 6, u.c.tint)
-		}
-		u.drawRole(k, xx+3, y+2, 30)
+		})
 		if active {
-			u.box(xx+3, y+33, 30, 2, 0, u.c.accent)
+			u.borderBox(xx, y, 36, 34, 6, u.c.tint, u.c.accentRing)
+			u.drawRoleTinted(k, xx+4, y+3, 28, u.c.accent)
+			u.box(xx+6, y+31, 24, 2, 1, u.c.accent)
+		} else {
+			if hot {
+				u.borderBox(xx, y, 36, 34, 6, u.c.soft, u.c.edgeStrong)
+			} else {
+				u.borderBox(xx, y, 36, 34, 6, u.c.surface, u.c.edge)
+			}
+			u.drawRole(k, xx+4, y+3, 28)
 		}
 	}
 	u.button("archiveReset", "重置", x+w-50, y, 50, 34, "link", func() {
@@ -397,19 +427,20 @@ func (u *nativeUI) drawArchiveRows(x, y, w, h int) {
 	page := v.data
 	col := [...]int{0, 112, 216 + (w-640)/4, w - 388, w - 290, w - 211, w - 138, w - 68, w}
 	headers := []string{"时间 / 模式", "地图 / 英雄", "", "击 / 助 / 死", "最后一击", "伤害", "治疗", "抵挡"}
+	u.borderBox(x, y, w-6, 26, 6, u.c.soft, u.c.divider)
 	for i, label := range headers {
 		if i < 3 {
-			u.text(x+8+col[i], y, col[i+1]-col[i]-8, 26, 12, u.c.muted, label)
+			u.text(x+10+col[i], y, col[i+1]-col[i]-8, 26, -11, u.c.muted, label)
 		} else {
-			u.right(x+col[i], y, col[i+1]-col[i]-12, 26, 12, u.c.muted, label)
+			u.right(x+col[i], y, col[i+1]-col[i]-12, 26, -11, u.c.muted, label)
 		}
 	}
 	extra := col[3] - col[2] - 36
 	if extra >= 54 {
-		u.center(x+col[2]+36, y, min(84, extra), 26, 12, u.c.muted, "比分")
+		u.center(x+col[2]+36, y, min(84, extra), 26, -11, u.c.muted, "比分")
 	}
 	if extra >= 150 {
-		u.center(x+col[2]+120, y, extra-84, 26, 12, u.c.muted, "时长")
+		u.center(x+col[2]+120, y, extra-84, 26, -11, u.c.muted, "时长")
 	}
 	y, h = y+28, h-28
 	if len(page.Matches) == 0 {
@@ -438,19 +469,23 @@ func (u *nativeUI) drawArchiveRows(x, y, w, h int) {
 			u.redraw()
 		})
 		u.outcomeRow(x, yy, w-6, rh, m.Result, hot || open)
-		u.text(x+9, yy+3, 100, 21, 12, u.c.ink, matchDate(m.Begin))
-		u.text(x+9, yy+23, 100, 20, 12, u.c.muted, modeLabel(m.Mode))
-		u.text(x+120, yy+3, col[2]-124, 21, -13, u.c.ink, dash(m.Map))
-		u.text(x+120, yy+23, col[2]-124, 20, 12, u.c.muted, dash(m.Hero))
-		u.drawRole(m.RoleType, x+col[2], yy+9, 29)
+		u.monoText(x+11, yy+4, 100, 20, 11, u.c.ink, matchDate(m.Begin))
+		u.text(x+11, yy+24, 100, 19, 11, u.c.muted, modeLabel(m.Mode))
+		u.text(x+120, yy+4, col[2]-124, 20, -13, u.c.ink, dash(m.Map))
+		u.text(x+120, yy+24, col[2]-124, 19, 11, u.c.muted, dash(m.Hero))
+		u.drawRole(m.RoleType, x+col[2], yy+9, 27)
 		if extra >= 54 {
-			u.center(x+col[2]+36, yy, min(84, extra), rh, 13, u.c.ink, matchScore(m.Match))
+			u.monoCenter(x+col[2]+36, yy-1, min(84, extra), rh, 12, u.c.ink, matchScore(m.Match))
 		}
 		if extra >= 150 {
-			u.center(x+col[2]+120, yy, extra-84, rh, 13, u.c.muted, dash(matchDuration(m.Duration)))
+			u.monoCenter(x+col[2]+120, yy-1, extra-84, rh, 12, u.c.muted, dash(matchDuration(m.Duration)))
 		}
 		for i, n := range []string{kdaText(m.Stats), fmtInt(m.FinalHit), fmtInt(m.Damage), fmtInt(m.Heal), fmtInt(m.Resist)} {
-			u.right(x+col[i+3], yy, col[i+4]-col[i+3]-12, rh, 13, u.c.ink, n)
+			size, ink := 12, u.c.sub
+			if i <= 1 {
+				size, ink = -12, u.c.ink
+			}
+			u.monoRight(x+col[i+3], yy-1, col[i+4]-col[i+3]-12, rh, size, ink, n)
 		}
 		yy += rh
 		if open {
@@ -458,13 +493,13 @@ func (u *nativeUI) drawArchiveRows(x, y, w, h int) {
 			if m.PartyCount != nil {
 				party = strconv.Itoa(*m.PartyCount)
 			}
-			label := fmt.Sprintf("比分 %s   ·   时长 %s   ·   承伤 %s   ·   受疗 %s   ·   开黑队友 %s", matchScore(m.Match), matchDuration(m.Duration), fmtInt(m.Taken), fmtInt(m.Received), party)
+			label := fmt.Sprintf("比分 %s  ·  时长 %s  ·  承伤 %s  ·  受疗 %s  ·  开黑队友 %s", matchScore(m.Match), matchDuration(m.Duration), fmtInt(m.Taken), fmtInt(m.Received), party)
 			if m.Mode == "sport" && m.Rank != "" {
-				label += "   ·   当场 " + m.Rank
+				label += "  ·  当场 " + m.Rank
 			}
-			u.box(x, yy, w-6, 42, 5, u.c.surface)
-			u.text(x+10, yy, w-28, 42, 13, u.c.ink, label)
-			u.hit("archiveStats", label+"\n"+m.ID, x, yy, w-6, 42, nil)
+			u.borderBox(x, yy, w-6, 40, 6, u.c.elevated, u.c.edge)
+			u.monoText(x+12, yy, w-30, 40, 12, u.c.sub, label)
+			u.hit("archiveStats", label+"\n"+m.ID, x, yy, w-6, 40, nil)
 			yy += 44
 		}
 	}
@@ -487,10 +522,10 @@ func (u *nativeUI) drawArchiveRows(x, y, w, h int) {
 
 func (u *nativeUI) confirmArchiveDeletion(w, h int) {
 	x, y := (w-494)/2, (h-214)/2
-	u.box(x, y, 494, 214, 14, u.c.surface)
+	u.elevatedCard(x, y, 494, 214, 12, true)
 	u.text(x+24, y+18, 448, 34, -19, u.c.ink, "删除这份个人档案？")
 	u.text(x+24, y+61, 448, 26, -15, u.c.bad, u.records.data.Profile.Player.Name)
-	u.text(x+24, y+91, 448, 24, 13, u.c.ink, "本机保存的该玩家资料和全部对局将被删除，操作无法撤销。")
+	u.text(x+24, y+91, 448, 24, 13, u.c.sub, "本机保存的该玩家资料和全部对局将被删除，操作无法撤销。")
 	u.text(x+24, y+115, 448, 24, 13, u.c.muted, "收藏和备注保留。自动保存开启时，再查本人会重新建档。")
 	if u.records.deleting {
 		u.center(x, y+160, 494, 32, 14, u.c.muted, "正在删除…")

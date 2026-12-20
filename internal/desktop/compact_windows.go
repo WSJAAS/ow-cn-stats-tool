@@ -1,10 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 package desktop
 
-import ()
-
 func (u *nativeUI) drawProductIcon(x, y, size int) {
-	h := newIcon(u.a.instance, uintptr(u.px(size)))
-	user.NewProc("DrawIconEx").Call(u.dc, uintptr(u.px(x)), uintptr(u.px(y)), h, uintptr(u.px(size)), uintptr(u.px(size)), 0, 0, 3)
+	px := max(16, u.px(size))
+	if u.useD2D() {
+		entry, ok := u.d2d.logoBmp[px]
+		if !ok {
+			h := newIcon(u.a.instance, uintptr(px))
+			if bgra := hiconToPremulBGRA(h, px); len(bgra) > 0 {
+				if bmp := u.d2d.createBitmap(px, px, bgra); bmp != nil {
+					entry = cachedBitmap{bmp: bmp, w: px, h: px}
+					u.d2d.logoBmp[px] = entry
+				}
+			}
+		}
+		if entry.bmp != nil {
+			u.d2d.drawBitmap(entry.bmp, entry.w, entry.h, float32(x), float32(y), float32(size), float32(size), float32(size)*0.18)
+			return
+		}
+	}
+	h := newIcon(u.a.instance, uintptr(px))
+	user.NewProc("DrawIconEx").Call(u.dc, uintptr(u.px(x)), uintptr(u.px(y)), h, uintptr(px), uintptr(px), 0, 0, 3)
 }
 
 var scanMessages = map[string]string{
@@ -30,7 +47,7 @@ func (u *nativeUI) drawScan(w, h int) {
 	x, y := (w-width)/2, (h-height)/2
 	u.hit("windowDrag", "", 0, 0, w, 56, nil)
 	u.hit("windowDrag", "", x, y, width, 56, nil)
-	u.box(x, y, width, height, 12, u.c.surface)
+	u.elevatedCard(x, y, width, height, 10, true)
 	right := headingRight(w, x+width, y+12)
 	title := "网易大神扫码登录"
 	if u.loginTarget != nil {
@@ -38,9 +55,11 @@ func (u *nativeUI) drawScan(w, h int) {
 	}
 	u.backButton("scanClose", x+14, y+12)
 	u.text(x+100, y, right-x-360, 56, -17, u.c.ink, title)
-	u.right(right-248, y, 126, 56, 13, u.c.muted, "ds.163.com")
+	u.monoRight(right-248, y, 126, 56, 13, u.c.muted, "ds.163.com")
 	u.button("manual", "手动凭据", right-110, y+12, 96, 32, "link", u.openManual)
+	u.hairline(x+1, y+55, width-2, 1, u.c.divider)
 	y += height - 46
+	u.hairline(x+1, y, width-2, 1, u.c.divider)
 	message := scanMessages[u.scanStage]
 	if u.notice != "" {
 		message = u.notice
@@ -48,7 +67,7 @@ func (u *nativeUI) drawScan(w, h int) {
 	u.text(x+16, y, width-288, 46, 13, u.c.muted, message)
 	if u.scanStage != "choose" && u.scanStage != "authorizing" && u.scanStage != "approved" {
 		for i, act := range []string{"qr-refresh", "check-roles"} {
-			u.button(act, []string{"刷新二维码", "已确认，读取角色"}[i], x+width-262+i*104, y+6, []int{96, 144}[i], 32, "soft", func() {
+			u.button(act, []string{"刷新二维码", "已确认，读取角色"}[i], x+width-262+i*104, y+7, []int{96, 144}[i], 32, "soft", func() {
 				if err := u.a.loginAction(act); err != nil {
 					u.toast(err.Error())
 				}

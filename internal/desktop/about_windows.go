@@ -14,8 +14,8 @@ import (
 
 const repositoryURL = "https://github.com/WSJAAS/ow-cn-stats-tool"
 
-// Read the product version from the executable's VERSIONINFO. The test
-// binary and a developer build without a resource have no release version.
+// The desktop package links the same VERSIONINFO and icon group into the
+// release executable and the native window tests.
 var productVersion = sync.OnceValue(func() string {
 	path, err := os.Executable()
 	if err != nil {
@@ -90,12 +90,12 @@ func (u *nativeUI) drawAbout(x, y, w, h int) {
 	}
 	gap := max(0, (h-325)/4)
 	u.drawProductIcon(x, y+4, 56)
-	u.text(x+72, y+2, w-214, 30, -20, u.c.ink, productTitle+"    "+productVersion())
-	u.text(x+72, y+32, w-214, 26, 14, u.c.muted, edition+"   ·   Windows x64   ·   Go / Win32 / SQLite")
+	u.text(x+72, y+2, w-214, 30, -20, u.c.ink, productTitle+"   "+productVersion())
+	u.monoText(x+72, y+32, w-214, 24, 12, u.c.muted, edition+" · Windows x64 · Go / Direct2D / SQLite")
 	u.button("gallery", "段位一览", x+w-122, y+12, 122, 36, "active", func() { u.openGallery("") })
 	y0 := y + 72 + gap
-	u.box(x, y0, w, 92, 10, u.c.soft)
-	u.text(x+14, y0+8, w-28, 30, -14, u.c.ink, repositoryURL)
+	u.borderBox(x, y0, w, 92, 9, u.c.soft, u.c.edge)
+	u.monoText(x+14, y0+8, w-28, 30, -13, u.c.cyan, repositoryURL)
 	u.button("repo", "打开仓库", x+14, y0+46, 100, 32, "primary", func() { u.openRepository(false) })
 	u.button("issues", "问题反馈", x+124, y0+46, 100, 32, "active", func() { u.openRepository(true) })
 	u.button("copyRepo", "复制地址", x+234, y0+46, 100, 32, "link", u.copyRepository)
@@ -155,8 +155,8 @@ func (u *nativeUI) drawPrivacy(x, y, w, h int) {
 		toggle, manage, clear, purge = nil, nil, nil, nil
 		state = "正在更新"
 	}
-	u.box(x, y, w, 92, 10, u.c.soft)
-	u.text(x+14, y+8, w-170, 28, -15, u.c.ink, "本人档案自动保存   ·   "+state)
+	u.borderBox(x, y, w, 92, 9, u.c.soft, u.c.edge)
+	u.text(x+14, y+8, w-170, 28, -15, u.c.ink, "本人档案自动保存  ·  "+state)
 	u.button("archiveAuto", label, x+w-144, y+8, 130, 30, "active", toggle)
 	u.text(x+14, y+40, w-28, 22, 13, u.c.muted, "此开关立即生效。自动保存仅记录已读取的本人战绩，其他玩家可手动建档。")
 	u.text(x+14, y+62, w-28, 22, 13, u.c.muted, "开启期间，删除本人档案后再次读取本人资料会重新建档。")

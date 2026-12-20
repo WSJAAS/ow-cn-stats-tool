@@ -57,28 +57,67 @@ func (u *nativeUI) edit(id, initial, placeholder string, x, y, w, h int, secret 
 		invalidate.Call(e.h, 0, 1)
 	}
 	e.used = true
-	border := u.c.edge
-	if first(getFocus.Call()) == e.h {
-		border = u.c.accent
+	focused := first(getFocus.Call()) == e.h
+	isSearch := (!u.mini && id == "query") || id == "archiveName" || id == "archiveMatch"
+	radius := float32(7)
+	if u.mini && id == "query" {
+		radius = 6
 	}
-	u.box(x, y, w, h, 7, border)
-	u.box(x+1, y+1, w-2, h-2, 6, u.c.surface)
-	f := u.font(14)
+	if u.useD2D() {
+		u.d2d.fillRoundRect(float32(x), float32(y), float32(w), float32(h), radius, u.c.inputBg, 1)
+		if focused {
+			u.d2d.strokeRoundRect(float32(x)-1.5, float32(y)-1.5, float32(w)+3, float32(h)+3, radius+1.5, 2.2, u.c.accentRing, 0.28)
+			u.d2d.strokeRoundRect(float32(x), float32(y), float32(w), float32(h), radius, 1.5, u.c.accent, 1.0)
+		} else {
+			border := u.c.edge
+			if u.hover == "edit-"+id {
+				border = u.c.edgeStrong
+			}
+			u.d2d.strokeRoundRect(float32(x), float32(y), float32(w), float32(h), radius, 1.0, border, 1.0)
+		}
+	} else {
+		border := u.c.edge
+		if focused {
+			border = u.c.accent
+		}
+		u.box(x, y, w, h, 7, border)
+		u.box(x+1, y+1, w-2, h-2, 6, u.c.inputBg)
+	}
+	fontSize := 14
+	if u.mini && id == "query" {
+		fontSize = 13
+	}
+	f := u.font(fontSize)
 	if f != e.font {
 		sendMessage.Call(e.h, 0x30, f, 1)
 		e.font = f
 	}
-	editWidth := w - 18
-	if id == "query" && u.query != "" {
-		editWidth -= 25
-		u.button("clearQuery", "×", x+w-29, y+(h-24)/2, 24, 24, "plain", func() { u.clearQuery(); u.focus("query") })
+	padLeft := 10
+	if u.mini && id == "query" {
+		padLeft = 8
 	}
-	r := u.rect(x+9, y+(h-21)/2, editWidth, 21)
+	if isSearch {
+		iconCol := u.c.muted
+		if focused {
+			iconCol = u.c.accent
+		}
+		u.vectorIcon("search", x+9, y+(h-13)/2, 13, iconCol)
+		padLeft = 27
+	}
+	editWidth := w - padLeft - 8
+	if id == "query" && u.query != "" {
+		clearW := 22
+		editWidth -= clearW + 2
+		u.iconButton("clearQuery", "close", "清空搜索", x+w-clearW-3, y+(h-20)/2, clearW, 20, "plain", 10, func() { u.clearQuery(); u.focus("query") })
+	}
+	editWidth = max(20, editWidth)
+	editH := min(h-6, 20)
+	r := u.rect(x+padLeft, y+(h-editH)/2, editWidth, editH)
 	if r != e.r {
 		procSetPos.Call(e.h, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), noZOrder|noActivate)
 		e.r = r
 	}
-	u.hit("edit-"+id, "", x, y, editWidth+18, h, func() { u.focus(id) })
+	u.hit("edit-"+id, "", x, y, padLeft+editWidth+8, h, func() { u.focus(id) })
 }
 func (u *nativeUI) destroyEdits() {
 	for id, e := range u.edits {
@@ -313,8 +352,8 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		u.applyTheme()
 	case 0x133: // WM_CTLCOLOREDIT
 		setTextColor.Call(w, uintptr(u.c.ink))
-		gdi.NewProc("SetBkColor").Call(w, uintptr(u.c.surface))
-		setBrushColor.Call(w, uintptr(u.c.surface))
+		gdi.NewProc("SetBkColor").Call(w, uintptr(u.c.inputBg))
+		setBrushColor.Call(w, uintptr(u.c.inputBg))
 		return first(stockObject.Call(18)), true
 	case 0x111:
 		if u.panel == "archives" && w>>16 == 0x300 {
@@ -408,7 +447,8 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			u.dragScroll(y)
 		}
 		if u.down == "alpha" {
-			u.alpha = 70 + min(30, max(0, (x-(u.area.w-147))*30/80))
+			trackX, trackW := miniAlphaTrack(u.area.w)
+			u.alpha = 70 + min(30, max(0, (x-trackX)*30/max(1, trackW)))
 			u.redraw()
 		}
 		if msg == 0x202 {
@@ -475,7 +515,7 @@ func editProc(h uintptr, msg uint32, w, l, id, data uintptr) uintptr {
 		case 7, 8:
 			invalidate.Call(h, 0, 1)
 		case 0xf:
-			if first(getFocus.Call()) != h && first(user.NewProc("GetWindowTextLengthW").Call(h)) == 0 {
+			if e.hint != "" && first(getFocus.Call()) != h && first(user.NewProc("GetWindowTextLengthW").Call(h)) == 0 {
 				dc := first(user.NewProc("GetDC").Call(h))
 				if dc == 0 {
 					break

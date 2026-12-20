@@ -221,9 +221,9 @@ func (a *App) applyFrame() {
 	corner := uint32(dwmCornerRound)
 	border := uint32(dwmColorNone)
 	if a.mini {
-		border = 0xefe4dc // --edge light (#dce4ef)
+		border = uint32(lightColors.edgeStrong)
 		if a.dark {
-			border = 0x523b2b // --edge dark (#2b3b52)
+			border = uint32(darkColors.edgeStrong)
 		}
 	} else if a.maximized {
 		corner = dwmCornerDoNotRound
@@ -237,6 +237,7 @@ func (a *App) create(title string, r Rect) uintptr {
 		uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0, 0, a.instance, 0))
 	if h != 0 {
 		a.hwnd = h
+		a.setWindowIcons()
 		a.applyFrame()
 	}
 	return h
@@ -301,7 +302,12 @@ func (a *App) show(mini bool) {
 	a.notify("view", "")
 }
 func (a *App) hide() {
-	if !a.tray && a.activeKeys == [2]string{} {
+	a.trayIcon(false)
+	if !a.tray {
+		// A minimized tool window has no taskbar button.
+		if a.mini {
+			a.show(false)
+		}
 		a.notify("warn", "系统托盘不可用，已改为最小化")
 		procShow.Call(a.hwnd, 6)
 		return

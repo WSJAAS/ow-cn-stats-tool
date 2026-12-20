@@ -100,7 +100,10 @@ func TestOfficialIconsGDI(t *testing.T) {
 			t.Helper()
 			u.box(0, 0, size, size, 0, u.c.surface)
 			paint()
-			key := iconKey{name, size}
+			key := iconKey{name: name, size: size}
+			if !strings.HasPrefix(name, "rank-") {
+				key.ink = u.c.ink
+			}
 			before := u.icons.handles[key]
 			if before == 0 || u.icons.dpi != dpi {
 				t.Fatalf("%s: no HICON at %d DPI, size %d", name, dpi, size)

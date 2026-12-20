@@ -67,10 +67,14 @@ func (u *nativeUI) playerBack(x int) {
 	if prev := u.stack[len(u.stack)-1].profile; prev != nil {
 		hint = "返回 " + prev.Player.Name
 	}
-	fill, ink := u.c.soft, u.c.ink
+	fill, border, ink := u.c.soft, u.c.edge, u.c.ink
 	if u.hit("back", hint, x, 12, 34, 34, u.goBack) {
-		fill, ink = u.c.tint, u.c.accent
+		fill, border, ink = u.c.tint, u.c.accentRing, u.c.accent
 	}
-	u.box(x, 12, 34, 34, 7, fill)
-	u.center(x, 12, 34, 34, -18, ink, "←")
+	u.borderBox(x, 12, 34, 34, 7, fill, border)
+	if u.useD2D() {
+		u.vectorIcon("back", x+10, 22, 14, ink)
+	} else {
+		u.center(x, 12, 34, 34, -18, ink, "←")
+	}
 }

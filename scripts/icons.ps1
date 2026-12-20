@@ -36,6 +36,6 @@ try {
 } finally {$writer.Dispose()}
 Push-Location -LiteralPath (Join-Path $root 'assets')
 try {
-    windres --codepage=65001 -i app.rc -O coff -o ..\cmd\owstats\app_windows_amd64.syso
+    windres --codepage=65001 -i app.rc -O coff -o ..\internal\desktop\app_windows_amd64.syso
     if($LASTEXITCODE -ne 0){throw 'Windows 图标资源生成失败'}
 } finally {Pop-Location}

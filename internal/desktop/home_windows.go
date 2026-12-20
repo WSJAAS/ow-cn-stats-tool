@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 package desktop
 
 import (
@@ -28,17 +30,17 @@ func (u *nativeUI) layout(w, h int) {
 		u.drawScore(w, h)
 	case u.mini:
 		u.drawMini(w, h)
-		u.drawCandidates(26, 35, w-124)
+		u.drawCandidates(24, 34, w-120)
 	default:
 		const top = 58
 		narrow := w < 890
 		hasLibrary := u.signedIn || len(u.lib.Favorites)+len(u.lib.History) > 0
 		rail := 0
 		if hasLibrary && !narrow && !u.a.prefs.Collapsed {
-			rail = min(240, w/5)
+			rail = min(232, w/5)
 		}
 		u.railWidth = rail
-		pad := min(24, max(12, (w-rail-640)/4))
+		pad := min(22, max(12, (w-rail-640)/4))
 		width := min(1160, w-rail-pad*2)
 		x := rail + (w-rail-width)/2
 		// Keep failures and their original action visible even at the end of a list.
@@ -53,9 +55,11 @@ func (u *nativeUI) layout(w, h int) {
 				}
 			}
 			u.box(rail, top, w-rail, 44, 0, u.c.badBg)
-			u.text(x, top, width-84, 44, 14, u.c.bad, message)
+			u.hairline(rail, top, 3, 44, u.c.bad)
+			u.hairline(rail, top+43, w-rail, 1, u.c.badEdge)
+			u.text(x, top, width-84, 44, 13, u.c.bad, message)
 			u.hit("statusError", message, x, top, width-84, 44, nil)
-			u.button("retry", label, x+width-72, top+6, 72, 32, "soft", action)
+			u.button("retry", label, x+width-72, top+7, 72, 30, "danger", action)
 			bodyTop += 44
 		}
 		done := u.clip(rail, bodyTop, w-rail, h-bodyTop)
@@ -73,7 +77,7 @@ func (u *nativeUI) layout(w, h int) {
 			u.scroll = u.maxScroll
 			u.redraw()
 		}
-		u.scrollbar(w-11, bodyTop+2, h-bodyTop-4, total, u.scroll)
+		u.scrollbar(w-10, bodyTop+4, h-bodyTop-8, total, u.scroll)
 		if rail > 0 {
 			u.drawRail(rail, top, h-top)
 		}
@@ -82,22 +86,33 @@ func (u *nativeUI) layout(w, h int) {
 		}
 		if u.drawer {
 			u.hits = nil
+			if u.useD2D() {
+				u.d2d.fillRect(0, float32(top), float32(w), float32(h-top), rgb(0x04070d), 0.5)
+			}
 			u.hit("scrim", "", 0, top, w, h-top, func() { u.drawer = false; u.redraw() })
 			u.railWidth = 244
 			u.drawRail(244, top, h-top)
 		}
-		u.box(0, 0, w, top, 0, u.c.surface)
-		u.box(0, top-1, w, 1, 0, u.c.edge)
+		// Integrated frameless tactical chrome bar.
+		u.box(0, 0, w, top, 0, u.c.chrome)
+		if u.useD2D() {
+			glow := float32(0.45)
+			if u.c.dark {
+				glow = 0.65
+			}
+			u.d2d.drawTopGlow(12, 0, float32(w-24), 1.5, u.c.accent, u.c.cyan, glow)
+		}
+		u.hairline(0, top-1, w, 1, u.c.edge)
 		u.hit("windowDrag", "", 0, 0, w, top-1, nil)
 		offset := 0
 		if len(u.stack) > 0 {
 			u.playerBack(12)
 			offset = 40
 		}
-		brand := offset + 18
+		brand := offset + 16
 		if hasLibrary {
-			brand = offset + 53
-			u.button("collapse", "☰", offset+12, 12, 34, 34, "plain", func() {
+			brand = offset + 50
+			u.iconButton("collapse", "menu", "展开或收起侧栏", offset+10, 13, 32, 32, "plain", 15, func() {
 				if narrow {
 					u.drawer = !u.drawer
 					u.redraw()
@@ -106,44 +121,45 @@ func (u *nativeUI) layout(w, h int) {
 				u.savePrefs(func(p *config.Settings) { p.Collapsed = !p.Collapsed }, nil)
 			})
 		}
-		if offset == 0 || w >= 870 {
-			u.logo(brand, 13, 32)
-		}
-		// The system theme label needs extra room after rounding a 13 DIP
-		// font to 20 physical pixels at 150% display scaling.
+		u.logo(brand, 14, 30)
 		actionW, themeW := 56, 66
-		start := max(brand+132, rail+pad)
+		start := max(brand+126, rail+pad)
 		theme := map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[u.a.prefs.Theme]
 		if w < 870 {
-			actionW, themeW, start = 46, 46, brand+46
-			if offset != 0 {
-				start = brand + 6
-			}
+			actionW, themeW, start = 44, 44, brand+44
 			if u.a.prefs.Theme == "system" {
 				theme = "系统"
 			}
 		} else {
-			u.text(brand+40, 0, 92, top, -18, u.c.ink, productTitle)
+			u.text(brand+38, 0, 88, top, -17, u.c.ink, productTitle)
 		}
-		actions := w - windowActionsWidth - 12 - 4*actionW - themeW - 40
-		end := min(actions-10, start+630)
+		actions := w - windowActionsWidth - 10 - 4*actionW - themeW - 40
+		end := min(actions-10, start+620)
 		hint := "战网名#编号"
-		if end-start > 302 {
+		if end-start > 316 {
 			hint = "战网名#编号，或本地昵称、备注"
 		}
 
-		u.edit("query", "", hint, start, 11, end-start-65, 36, false)
+		searchW := 58
+		if end-start < 188 {
+			searchW = 32
+		}
+		u.edit("query", "", hint, start, 12, end-start-searchW-6, 34, false)
 		searchStyle := "active"
 		if u.signedIn || u.query != "" {
 			searchStyle = "primary"
 		}
-		u.button("search", "查询", end-59, 11, 59, 36, searchStyle, func() { u.focusQuery() })
+		if searchW == 32 {
+			u.iconButton("search", "search", "查询玩家", end-searchW, 12, searchW, 34, "active", 15, u.focusQuery)
+		} else {
+			u.button("search", "查询", end-searchW, 12, searchW, 34, searchStyle, u.focusQuery)
+		}
 		button := func(i int, id, label string, active bool, fn func()) {
 			style := "plain"
 			if active {
 				style = "active"
 			}
-			u.button(id, label, actions+i*actionW, 12, actionW, 34, style, fn)
+			u.button(id, label, actions+i*actionW, 13, actionW, 32, style, fn)
 		}
 		button(0, "archives", "档案", false, u.openArchives)
 		button(1, "mini", "小窗", false, func() { u.a.show(true) })
@@ -153,22 +169,31 @@ func (u *nativeUI) layout(w, h int) {
 		}
 		button(2, "pin", pin, u.a.pin, func() { u.a.pin = !u.a.pin; u.a.applyTop(); u.redraw() })
 		themeX := actions + 3*actionW
-		u.button("theme", theme, themeX, 12, themeW, 34, "plain", u.cycleTheme)
-		u.button("ai", "AI", themeX+themeW, 12, 40, 34, "plain", u.openAI)
-		u.button("settings", "设置", themeX+themeW+40, 12, actionW, 34, "plain", u.openSettings)
+		u.button("theme", theme, themeX, 13, themeW, 32, "plain", u.cycleTheme)
+		u.button("ai", "AI", themeX+themeW, 13, 40, 32, "plain", u.openAI)
+		u.button("settings", "设置", themeX+themeW+40, 13, actionW, 32, "plain", u.openSettings)
 		if u.profileBusy || u.listBusy || u.detailBusy {
-			u.box(0, top-2, w, 2, 0, u.c.accent)
+			if u.useD2D() {
+				u.d2d.fillRoundRectLinear(0, float32(top-2), float32(w), 2, 0, true, []d2dGradientStop{
+					{0, d2dColor(u.c.accent, 0.95)},
+					{0.5, d2dColor(u.c.cyan, 1)},
+					{1, d2dColor(u.c.accent, 0.95)},
+				})
+			} else {
+				u.box(0, top-2, w, 2, 0, u.c.accent)
+			}
 		}
 		u.drawCandidates(start, 52, end-start)
 	}
 }
+
 func (u *nativeUI) logo(x, y, size int) {
-	user.NewProc("DrawIconEx").Call(u.dc, uintptr(u.px(x)), uintptr(u.px(y)), u.a.icon, uintptr(u.px(size)), uintptr(u.px(size)), 0, 0, 3)
+	u.drawProductIcon(x, y, size)
 }
 
 func (u *nativeUI) drawRail(w, y, h int) {
-	u.box(0, y, w, h, 0, u.c.surface)
-	u.box(w-1, y, 1, h, 0, u.c.edge)
+	u.box(0, y, w, h, 0, u.c.chrome)
+	u.hairline(w-1, y, 1, h, u.c.edge)
 	u.hit("rail", "", 0, y, w, h, nil)
 	name, sub := "登录网易大神", "扫码或手动凭据"
 	if !supportsScan {
@@ -180,57 +205,86 @@ func (u *nativeUI) drawRail(w, y, h int) {
 			name = "我的战网"
 		}
 	}
-	if u.hit("account", name, 10, y+12, w-20, 62, func() { u.drawer = false; u.loadPlayer(api.Input{Self: true}, false, false) }) {
-		u.box(10, y+12, w-20, 62, 9, u.c.tint)
+	hotAcc := u.hit("account", name, 10, y+12, w-20, 60, func() { u.drawer = false; u.loadPlayer(api.Input{Self: true}, false, false) })
+	accFill, accBorder := u.c.soft, u.c.edge
+	if hotAcc {
+		accFill, accBorder = u.c.tint, u.c.accentRing
+	}
+	u.borderBox(10, y+12, w-20, 60, 8, accFill, accBorder)
+	if u.useD2D() {
+		u.d2d.fillEllipse(37, float32(y+42), 17, 17, u.c.tint, 1)
+		u.d2d.strokeCircle(37, float32(y+42), 17, 1.25, u.c.accent, 0.72)
+		if u.signedIn {
+			u.d2d.fillEllipse(49, float32(y+54), 4.5, 4.5, u.c.chrome, 1)
+			u.d2d.fillEllipse(49, float32(y+54), 3.0, 3.0, u.c.good, 1)
+		}
 	} else {
-		u.box(10, y+12, w-20, 62, 9, u.c.soft)
+		u.box(20, y+25, 34, 34, 17, u.c.tint)
 	}
-	u.box(20, y+25, 36, 36, 18, u.c.tint)
-	u.center(20, y+25, 36, 36, -16, u.c.accent, string([]rune(name)[0]))
-	u.text(66, y+20, w-84, 23, -14, u.c.ink, name)
-	u.text(66, y+43, w-84, 20, 12, u.c.muted, sub)
-	top := y + 86
+	u.center(20, y+25, 34, 34, -15, u.c.accent, string([]rune(name)[0]))
+	u.text(62, y+20, w-80, 22, -14, u.c.ink, name)
+	u.text(62, y+42, w-80, 19, 12, u.c.muted, sub)
+
+	top := y + 84
 	if u.a.backend.IndexIssue != "" {
-		u.text(12, top, w-24, 28, 12, u.c.bad, "临时模式 · 记录仅本次有效")
-		top += 30
+		u.pill(10, top, w-20, 26, 6, u.c.badBg, u.c.badEdge, u.c.bad, 11, false, "临时模式 · 仅本次有效")
+		top += 32
 	}
-	bottom := y + h - 12
+	bottom := y + h - 10
 	done := u.clip(0, top, w, bottom-top)
 	yy := top - u.railScroll
 	for group, items := range [][]store.Player{u.lib.Favorites, u.lib.History} {
 		label := []string{"收藏夹", "最近查询"}[group]
-		u.text(18, yy, w-84, 32, -13, u.c.muted, fmt.Sprintf("%s   %d", label, len(items)))
+		u.text(14, yy, w-96, 30, -12, u.c.muted, label)
+		u.pill(74, yy+6, 26, 18, 9, u.c.soft, u.c.edge, u.c.muted, 11, true, strconv.Itoa(len(items)))
 		if group == 1 && len(items) > 0 {
-			u.button("clearHistory", "清空", w-62, yy, 50, 30, "plain", func() { u.forget("") })
+			u.button("clearHistory", "清空", w-58, yy+2, 46, 26, "plain", func() { u.forget("") })
 		}
-		yy += 34
+		yy += 32
 		if len(items) == 0 {
-			u.text(18, yy, w-26, 28, 13, u.c.muted, []string{"点星标收藏常查的玩家", "还没有查询记录"}[group])
-			yy += 36
+			u.text(14, yy, w-24, 28, 12, u.c.muted, []string{"点星标收藏常查的玩家", "还没有查询记录"}[group])
+			yy += 34
 		}
 		for _, p := range items {
 			rh := 38
 			if p.Note != "" {
-				rh = 54
+				rh = 52
 			}
-			width := w - 36
+			width := w - 38
 			if group == 1 {
-				width -= 30
+				width -= 26
 			}
 			active := u.profile != nil && u.profile.Player.ID == p.ID
-			if u.hit(fmt.Sprintf("player-%d-%s", group, p.ID), p.Name, 10, yy, width+14, rh, func() { u.drawer = false; u.loadPlayer(api.Input{ID: p.ID, Name: p.Name}, false, false) }) || active {
-				u.box(10, yy, w-20, rh, 7, u.c.tint)
+			hot := u.hit(fmt.Sprintf("player-%d-%s", group, p.ID), p.Name, 10, yy, width+18, rh, func() { u.drawer = false; u.loadPlayer(api.Input{ID: p.ID, Name: p.Name}, false, false) })
+			if active {
+				u.borderBox(10, yy, w-20, rh, 7, u.c.tint, u.c.accentRing)
+				u.box(10, yy+7, 3, rh-14, 2, u.c.accent)
+			} else if hot {
+				u.borderBox(10, yy, w-20, rh, 7, u.c.soft, u.c.edge)
 			}
-			u.text(18, yy+4, width, 29, 14, u.c.ink, p.Name)
+			if u.useD2D() {
+				dotCol := u.c.edgeStrong
+				if group == 0 {
+					dotCol = u.c.gold
+				} else if active {
+					dotCol = u.c.accent
+				}
+				u.d2d.fillEllipse(21, float32(yy+18), 2.5, 2.5, dotCol, 1)
+			}
+			nameCol := u.c.ink
+			if active {
+				nameCol = u.c.accent
+			}
+			u.text(29, yy+4, width-10, 26, 13, nameCol, p.Name)
 			if p.Note != "" {
-				u.text(18, yy+29, width, 21, 12, u.c.muted, p.Note)
+				u.text(29, yy+28, width-10, 19, 11, u.c.muted, p.Note)
 			}
 			if group == 1 {
-				u.button("forget-"+p.ID, "×", w-42, yy+(rh-26)/2, 26, 26, "plain", func() { u.forget(p.ID) })
+				u.iconButton("forget-"+p.ID, "close", "移除记录", w-38, yy+(rh-24)/2, 24, 24, "plain", 10, func() { u.forget(p.ID) })
 			}
-			yy += rh + 2
+			yy += rh + 3
 		}
-		yy += 16
+		yy += 14
 	}
 	done()
 	u.railMax = max(0, yy+u.railScroll-bottom)
@@ -239,20 +293,22 @@ func (u *nativeUI) drawRail(w, y, h int) {
 		u.redraw()
 	}
 	u.scrollbar(w-6, top, bottom-top, u.railMax+bottom-top, u.railScroll)
-
 }
 
 func (u *nativeUI) drawWelcome(x, y, w, available int) int {
 	// Focus the empty state on the next action. The search field remains
 	// available so a pre-login search can continue after authentication.
-	width := min(w, 680)
-	height := min(346, max(282, available-32))
+	width := min(w, 690)
+	height := min(352, max(286, available-32))
 	x += (w - width) / 2
 	y += max(0, (available-height)/3)
-	u.box(x, y, width, height, 16, u.c.surface)
+	u.elevatedCard(x, y, width, height, 12, true)
 	left := x + 32
+	if u.useD2D() {
+		u.rankGlow(x+4, y+4, width-8, 126, 10, u.c.accent, float32(left+28), float32(y+58), 160, 88, 0.14)
+	}
 	u.drawProductIcon(left, y+30, 56)
-	u.text(left+72, y+30, width-140, 22, 13, u.c.muted, "守望先锋  /  国服战绩")
+	u.monoText(left+72, y+28, width-140, 20, -12, u.c.cyan, "OVERWATCH CN  //  国服战绩")
 	title, body := "登录网易大神", "使用已绑定战网角色的大神账号，查看赛季段位、近期对局和双方记分板。"
 	if u.signedIn {
 		title, body = "查找玩家战绩", "输入战网名，或在上方搜索框粘贴含有玩家编号的聊天记录。"
@@ -260,23 +316,23 @@ func (u *nativeUI) drawWelcome(x, y, w, available int) int {
 	if u.profileBusy {
 		title = "正在读取战绩…"
 	}
-	u.text(left+72, y+52, width-140, 36, -24, u.c.ink, title)
-	u.text(left, y+100, width-64, 28, 15, u.c.ink, body)
+	u.text(left+72, y+50, width-140, 36, -24, u.c.ink, title)
+	u.text(left, y+100, width-64, 28, 14, u.c.sub, body)
 	if u.signedIn {
 		u.button("focus", "查询玩家", left, y+144, 130, 38, "primary", func() { u.focus("query") })
 	} else if supportsScan {
-		u.button("login", "扫码登录", left, y+144, 126, 38, "primary", u.openScan)
-		u.button("manual", "手动凭据", left+136, y+144, 112, 38, "soft", u.openManual)
+		u.button("login", "扫码登录", left, y+144, 128, 38, "primary", u.openScan)
+		u.button("manual", "手动凭据", left+138, y+144, 114, 38, "soft", u.openManual)
 	} else {
-		u.button("manual", "手动登录", left, y+144, 126, 38, "primary", u.openManual)
+		u.button("manual", "手动登录", left, y+144, 128, 38, "primary", u.openManual)
 	}
-	u.box(left, y+202, width-64, 1, 0, u.c.edge)
-	u.text(left, y+215, 94, 26, -13, u.c.muted, "按战网名")
-	u.text(left+100, y+215, width-166, 26, 14, u.c.ink, "例如  示例玩家#1234，支持全角 ＃ 和多个名字")
-	u.text(left, y+247, 94, 26, -13, u.c.muted, "查本机记录")
-	u.text(left+100, y+247, width-166, 26, 14, u.c.ink, "输入昵称、数字 ID 或备注，找回同局玩家")
-	if height >= 314 {
-		u.text(left, y+height-48, width-64, 26, 13, u.c.muted, "战绩凭据由当前 Windows 用户加密保存。")
+	u.hairline(left, y+202, width-64, 1, u.c.divider)
+	u.pill(left, y+218, 84, 22, 5, u.c.tint, u.c.accentRing, u.c.accent, -11, false, "按战网名")
+	u.text(left+96, y+216, width-164, 26, 13, u.c.ink, "例如 示例玩家#1234，支持全角 ＃ 与聊天文本直贴")
+	u.pill(left, y+250, 84, 22, 5, u.c.cyanBg, u.c.cyan, u.c.cyan, -11, false, "本机索引")
+	u.text(left+96, y+248, width-164, 26, 13, u.c.ink, "输入昵称、数字 ID 或备注，快速找回同局玩家")
+	if height >= 316 {
+		u.text(left, y+height-44, width-64, 24, 12, u.c.muted, "战绩凭据由当前 Windows 用户 DPAPI 加密保存在本机。")
 	}
 	return y + height
 }
@@ -300,6 +356,7 @@ func rolesOf(p *dashen.Profile) (out [3]dashen.Role) {
 	}
 	return out
 }
+
 func (u *nativeUI) drawProfile(x, y, w int) int {
 	profile := u.profile
 	p := profile.Player
@@ -313,8 +370,9 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 		})
 		y += 42
 	}
-	u.drawAvatar(x, y, 46)
-	u.text(x+58, y, w-406, 26, -20, u.c.ink, p.Name)
+	// Player identity strip (54px tall).
+	u.drawAvatar(x, y+4, 44)
+	u.text(x+56, y+2, w-406, 26, -20, u.c.ink, p.Name)
 	meta := []string{}
 	if p.Note != "" {
 		meta = append(meta, p.Note)
@@ -328,10 +386,10 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 	if profile.Hours != "" {
 		meta = append(meta, profile.Hours+" 小时")
 	}
-	u.text(x+58, y+26, w-406, 21, 13, u.c.muted, strings.Join(meta, "  ·  "))
-	u.hit("profileName", p.Name+"\n"+strings.Join(meta, "  ·  "), x+58, y, w-406, 48, nil)
+	u.text(x+56, y+28, w-406, 20, 12, u.c.muted, strings.Join(meta, " · "))
+	u.hit("profileName", p.Name+"\n"+strings.Join(meta, " · "), x+56, y+2, w-406, 46, nil)
 	if u.previewing {
-		u.right(x+w-338, y+7, 338, 32, 13, u.c.muted, "本机记录")
+		u.pill(x+w-88, y+11, 88, 28, 6, u.c.soft, u.c.edge, u.c.muted, 12, false, "本机记录")
 	} else {
 		fav, style := "☆ 收藏", "soft"
 		if p.Favorite {
@@ -344,85 +402,142 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 		} else if !u.listBusy && !u.profileBusy {
 			save = u.saveCurrentArchive
 		}
-		u.button("saveArchive", label, x+w-342, y+7, 80, 32, "active", save)
-		u.button("favorite", fav, x+w-256, y+7, 78, 32, style, u.favorite)
-		u.button("note", "备注", x+w-172, y+7, 52, 32, "soft", u.openNote)
-		u.button("copy", "复制", x+w-114, y+7, 52, 32, "soft", u.copySummary)
+		u.button("saveArchive", label, x+w-344, y+10, 80, 30, "active", save)
+		u.button("favorite", fav, x+w-258, y+10, 78, 30, style, u.favorite)
+		u.button("note", "备注", x+w-174, y+10, 52, 30, "soft", u.openNote)
+		u.button("copy", "复制", x+w-116, y+10, 52, 30, "soft", u.copySummary)
 		refreshLabel := "刷新"
 		if u.profileBusy {
 			refreshLabel = "读取中"
 		}
-		u.button("refresh", refreshLabel, x+w-56, y+7, 56, 32, "active", u.refresh)
+		u.button("refresh", refreshLabel, x+w-58, y+10, 58, 30, "primary", u.refresh)
 	}
-	y += 58
+	y += 54
 	if profile.Warning != "" {
-		u.text(x, y, w, 30, 13, u.c.bad, profile.Warning)
-		y += 34
+		u.text(x, y, w, 28, 12, u.c.bad, profile.Warning)
+		y += 30
 	}
-	height := 132
+
+	// Tactical Competitive Overview Card (fits within 174px with heroes so >=5 match rows remain visible).
+	height := 126
 	if len(profile.Heroes) > 0 {
-		height += 40
+		height += 48
 	}
-	u.box(x, y, w, height, 12, u.c.surface)
-	u.text(x+16, y, w-270, 38, -16, u.c.ink, "本赛季竞技")
-	if profile.Games != "" {
-		u.right(x+w-280, y, 264, 38, 14, u.c.muted, fmtInt(profile.Games)+" 场　胜率 "+fmtPct(profile.Win))
-	}
-	cw := (w - 32) / 3
-	for i, r := range rolesOf(profile) {
-		xx := x + 16 + i*cw
-		if i > 0 {
-			u.box(xx, y+42, 1, 69, 0, u.c.edge)
-			xx += 12
-		}
-		u.roleIcon(i, xx, y+43)
-		u.hit("role-"+roleKeys[i], roleNames[i], xx, y+40, 38, 40, nil)
-		u.text(xx+43, y+36, cw-98, 28, -17, u.c.ink, r.Current)
-		if rank := rankIndex(r.Current); rank >= 0 {
-			rx := xx + cw - 54
-			hot := u.hit("rankGallery-"+roleKeys[i], "段位一览 · "+r.Current, rx, y+37, 40, 40, func() { u.openGallery(r.Current) })
-			if hot {
-				u.box(rx, y+37, 40, 40, 8, u.c.tint)
+	u.card(x, y, w, height, 10, true)
+
+	// Header strip with tactical tick + anti-aliased Win-rate Donut Ring.
+	u.box(x+14, y+12, 3, 14, 2, u.c.accent)
+	u.text(x+23, y+4, 150, 30, -15, u.c.ink, "本赛季竞技")
+	if profile.Games != "" || profile.Win != "" {
+		winVal := statNumber(profile.Win)
+		ringCol := u.c.accent
+		if !math.IsNaN(winVal) {
+			if winVal >= 55 {
+				ringCol = u.c.good
+			} else if winVal <= 45 {
+				ringCol = u.c.bad
 			}
-			u.rankArt(rank, rx+2, y+39, 36)
+			u.arcRing(float32(x+w-170), float32(y+19), 11.0, 2.8, winVal/100.0, ringCol)
+		}
+		u.monoText(x+w-153, y+6, 48, 26, -13, ringCol, fmtPct(profile.Win))
+		u.text(x+w-105, y+6, 28, 26, 11, u.c.muted, "胜率")
+		if profile.Games != "" {
+			u.monoRight(x+w-78, y+6, 64, 26, 12, u.c.muted, "· "+fmtInt(profile.Games)+" 场")
+		}
+	}
+
+	// Three role rank sub-cards with tier radial glow + winrate bars.
+	gap := 10
+	innerW := w - 28
+	cardW := (innerW - 2*gap) / 3
+	for i, r := range rolesOf(profile) {
+		cx := x + 14 + i*(cardW+gap)
+		cy := y + 38
+		ch := 78
+		rank := rankIndex(r.Current)
+		u.borderBox(cx, cy, cardW, ch, 8, u.c.soft, u.c.edge)
+		if rank >= 0 {
+			if tierCol, ok := tiers[rankNames[rank]]; ok {
+				strength := float32(0.16)
+				if u.c.dark {
+					strength = 0.24
+				}
+				u.rankGlow(cx+1, cy+1, cardW-2, ch-2, 7, tierCol, float32(cx+cardW-30), float32(cy+26), 62, 46, strength)
+			}
+		}
+		u.drawIconAsset(roleKeys[i], cx+10, cy+10, 28, u.c.ink)
+		u.hit("role-"+roleKeys[i], roleNames[i], cx+8, cy+8, 32, 32, nil)
+		u.text(cx+44, cy+6, cardW-96, 23, -15, u.c.ink, r.Current)
+		if rank >= 0 {
+			rx := cx + cardW - 46
+			hot := u.hit("rankGallery-"+roleKeys[i], "段位一览 · "+r.Current, rx, cy+5, 38, 38, func() { u.openGallery(r.Current) })
+			if hot {
+				u.borderBox(rx, cy+5, 38, 38, 7, u.c.tint, u.c.accentRing)
+			}
+			u.rankArt(rank, rx+2, cy+7, 34)
 		}
 		peak := "最高 " + dash(r.Peak)
 		if r.Games != "" {
-			peak += "  ·  " + fmtInt(r.Games) + " 场"
+			peak += " · " + fmtInt(r.Games) + " 场"
 		}
-		u.text(xx+43, y+62, cw-92, 21, 12, u.c.muted, peak)
+		u.text(cx+44, cy+28, cardW-94, 18, 11, u.c.muted, peak)
 		win := statNumber(r.Win)
-		ink := u.c.accent
+		ink := u.c.cyan
 		if win >= 55 {
 			ink = u.c.good
 		} else if win <= 45 {
 			ink = u.c.bad
 		}
-		u.text(xx+4, y+86, cw/2, 23, 13, ink, "胜率 "+fmtPct(r.Win))
-		u.right(xx+cw/2, y+86, cw/2-20, 23, 13, u.c.ink, "KDA "+dash(r.KDA))
+		u.monoText(cx+10, cy+49, cardW/2, 18, 12, ink, "胜率 "+fmtPct(r.Win))
+		u.monoRight(cx+cardW/2, cy+49, cardW/2-10, 18, 12, u.c.sub, "KDA "+dash(r.KDA))
 		if !math.IsNaN(win) {
-			u.box(xx+4, y+114, cw-24, 3, 1, u.c.edge)
-			u.box(xx+4, y+114, int(math.Round(float64(cw-24)*min(100, max(0, win))/100)), 3, 1, ink)
+			u.progressBar(cx+10, cy+69, cardW-20, 4, win/100.0, ink, 0)
+		} else {
+			u.progressBar(cx+10, cy+69, cardW-20, 4, 0, ink, 0)
 		}
 	}
+
+	// Top Heroes Usage Strip with smooth proportion bars.
 	if len(profile.Heroes) > 0 {
-		u.text(x+16, y+124, 62, 42, 12, u.c.muted, "常用英雄")
-		col := (w - 90) / len(profile.Heroes)
+		hy := y + 123
+		u.hairline(x+14, hy, w-28, 1, u.c.divider)
+		u.text(x+14, hy+4, 58, 42, -12, u.c.muted, "常用英雄")
+		maxGames := 0.0
+		for _, hero := range profile.Heroes {
+			if g := statNumber(hero.Games); !math.IsNaN(g) && g > maxGames {
+				maxGames = g
+			}
+		}
+		n := len(profile.Heroes)
+		avail := w - 92
+		colGap := 12
+		colW := (avail - colGap*(n-1)) / n
 		for i, hero := range profile.Heroes {
-			xx := x + 80 + i*col
-			text := fmtInt(hero.Games) + " 场 · " + fmtPct(hero.Win)
-			u.text(xx, y+124, col-4, 21, -13, u.c.ink, dash(hero.Name))
-			u.text(xx, y+145, col-4, 19, 12, u.c.muted, text)
-			u.hit("hero-"+strconv.Itoa(i), hero.Name+" · "+text, xx, y+124, col, 40, nil)
+			hx := x + 78 + i*(colW+colGap)
+			metaTxt := fmtInt(hero.Games) + "场 · " + fmtPct(hero.Win)
+			u.text(hx, hy+7, colW-40, 20, -13, u.c.ink, dash(hero.Name))
+			u.monoRight(hx+colW-46, hy+7, 46, 20, 11, u.c.muted, fmtInt(hero.Games)+"场")
+			ratio := 0.0
+			if g := statNumber(hero.Games); !math.IsNaN(g) && maxGames > 0 {
+				ratio = g / maxGames
+			}
+			bar1, bar2 := u.c.accent, u.c.accentHover
+			if i%2 == 1 {
+				bar1, bar2 = u.c.cyan, u.c.cyan
+			}
+			u.progressBar(hx, hy+30, colW, 4, ratio, bar1, bar2)
+			u.hit("hero-"+strconv.Itoa(i), hero.Name+" · "+metaTxt, hx, hy+4, colW, 40, nil)
 		}
 	}
 	return y + height + 12
 }
+
 func (u *nativeUI) refresh() {
 	if u.profile != nil {
 		u.loadPlayer(api.Input{ID: u.profile.Player.ID}, false, true)
 	}
 }
+
 func (u *nativeUI) copySummary() {
 	p := u.profile
 	if p == nil {
@@ -441,17 +556,16 @@ func (u *nativeUI) copySummary() {
 }
 
 func (u *nativeUI) visibleCandidates() int { return min(8, max(1, (u.area.h-66)/38)) }
+
 func (u *nativeUI) drawCandidates(x, y, w int) {
 	if !u.results {
 		return
 	}
-
 	count := min(len(u.candidates), u.visibleCandidates())
 	u.firstCandidate = min(u.firstCandidate, len(u.candidates)-count)
 	height := max(1, count)*38 + 10
 	u.hit("candidate-area", "", x, y, w, height, nil)
-	u.box(x, y, w, height, 10, u.c.edge)
-	u.box(x+1, y+1, w-2, height-2, 9, u.c.surface)
+	u.elevatedCard(x, y, w, height, 9, false)
 	if count == 0 {
 		msg := "本机未找到，请输入战网名#编号"
 		if w < 226 {
@@ -463,17 +577,23 @@ func (u *nativeUI) drawCandidates(x, y, w int) {
 		index := u.firstCandidate + i
 		p := u.candidates[index]
 		yy := y + 5 + i*38
-		if u.hit("candidate-"+strconv.Itoa(index), p.Name, x+5, yy, w-10, 38, func() { u.choose(p) }) || index == u.selected {
-			u.box(x+5, yy, w-10, 38, 6, u.c.tint)
+		hot := u.hit("candidate-"+strconv.Itoa(index), p.Name, x+5, yy, w-10, 38, func() { u.choose(p) })
+		if hot || index == u.selected {
+			u.borderBox(x+5, yy, w-10, 38, 6, u.c.tint, u.c.accentRing)
 		}
 		label := p.Name
 		if p.Note != "" {
 			label += "  ·  " + p.Note
 		}
-		u.text(x+12, yy, w-24, 38, 14, u.c.ink, label)
+		ink := u.c.ink
+		if index == u.selected {
+			ink = u.c.accent
+		}
+		u.text(x+12, yy, w-24, 38, 13, ink, label)
 	}
 	u.scrollbar(x+w-6, y+5, count*38, len(u.candidates)*38, u.firstCandidate*38)
 }
+
 func (u *nativeUI) quick() {
 	var labels []string
 	var players []store.Player
@@ -490,5 +610,5 @@ func (u *nativeUI) quick() {
 		u.toast("还没有收藏或查询记录")
 		return
 	}
-	u.popup(labels, func(i int) { p := players[i]; u.loadPlayer(api.Input{ID: p.ID, Name: p.Name}, false, false) })
+	u.popup(labels, func(i int) { u.loadPlayer(api.Input{ID: players[i].ID, Name: players[i].Name}, false, false) })
 }

@@ -2,8 +2,6 @@
 
 package desktop
 
-import "unsafe"
-
 const (
 	windowButtonWidth  = 44
 	windowActionsWidth = 3 * windowButtonWidth
@@ -33,13 +31,14 @@ func (u *nativeUI) drawWindowButtons(w int) {
 	}
 	x := w - windowActionsWidth
 	if u.panel == "" && u.detail == nil {
-		u.box(x-3, 18, 1, 22, 0, u.c.edge)
+		u.hairline(x-3, 18, 1, 22, u.c.edge)
 	}
 	for _, action := range actions {
-		ink := u.c.ink
+		ink := u.c.muted
 		y := 0
 		if u.hit(action.id, action.hint, x, 0, windowButtonWidth, 56, action.run) {
-			fill := u.c.tint
+			fill := u.c.soft
+			ink = u.c.ink
 			if action.id == "windowClose" {
 				fill, ink = rgb(0xc42b1c), rgb(0xffffff)
 			}
@@ -48,16 +47,12 @@ func (u *nativeUI) drawWindowButtons(w int) {
 		if u.down == action.id {
 			y++
 		}
-		// The system caption glyphs share one device-sized font in both themes.
-		height := u.px(11)
-		key := 10000 + height
-		if u.fonts[key] == 0 {
-			u.fonts[key] = first(gdi.NewProc("CreateFontW").Call(uintptr(-height), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Segoe MDL2 Assets")))))
+		if u.useD2D() {
+			u.d2d.drawGlyph(float32(x), float32(y), float32(windowButtonWidth), 56, 10.5, ink, 1, action.symbol)
+			x += windowButtonWidth
+			continue
 		}
-		selectObject.Call(u.dc, u.fonts[key])
-		setTextColor.Call(u.dc, uintptr(ink))
-		r := u.rect(x, y, windowButtonWidth, 56)
-		drawText.Call(u.dc, uintptr(unsafe.Pointer(wide(action.symbol))), 1, uintptr(unsafe.Pointer(&r)), 0x25)
+		u.systemGlyph(x, y, windowButtonWidth, 56, 11, ink, action.symbol)
 		x += windowButtonWidth
 	}
 }

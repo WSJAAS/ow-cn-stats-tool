@@ -23,7 +23,7 @@ Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     $env:CGO_ENABLED='0'
     if((go env GOOS) -ne 'windows' -or (go env GOARCH) -ne 'amd64'){throw '请使用 Windows amd64 Go 工具链'}
-    if($RefreshIcon -or !(Test-Path -LiteralPath 'cmd\owstats\app_windows_amd64.syso')){& "$PSScriptRoot\icons.ps1"}
+    if($RefreshIcon -or !(Test-Path -LiteralPath 'internal\desktop\app_windows_amd64.syso')){& "$PSScriptRoot\icons.ps1"}
     if(!$SkipTests){
         go test @buildArgs ./...
         if($LASTEXITCODE -ne 0){throw 'Go 测试失败'}

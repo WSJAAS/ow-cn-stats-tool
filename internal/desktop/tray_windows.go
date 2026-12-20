@@ -30,17 +30,36 @@ func newIcon(instance, size uintptr) uintptr {
 	}
 	return h
 }
+
+// Some shell surfaces query the HWND directly without checking the class
+// icons. Use shared icon resources so switching monitors needs no DestroyIcon.
+func (a *App) setWindowIcons() {
+	dpi := dpiOf(a.hwnd)
+	a.icon = newIcon(a.instance, uintptr(scale(32, dpi)))
+	small := newIcon(a.instance, uintptr(scale(16, dpi)))
+	const wmSetIcon = 0x80
+	sendMessage.Call(a.hwnd, wmSetIcon, 1, a.icon)
+	sendMessage.Call(a.hwnd, wmSetIcon, 0, small)
+}
+
 func (a *App) trayIcon(remove bool) {
 	n := notifyData{Window: a.hwnd, ID: 1, Flags: 7, Callback: wmTray, Icon: a.icon}
 	n.Size = uint32(unsafe.Sizeof(n))
 	for i, r := range []rune(productTitle) {
 		n.Tip[i] = uint16(r)
 	}
-	var op uintptr
+	notify := shell.NewProc("Shell_NotifyIconW")
 	if remove {
-		op = 2
+		notify.Call(2, uintptr(unsafe.Pointer(&n))) // NIM_DELETE
+		a.tray = false
+		return
 	}
-	a.tray = first(shell.NewProc("Shell_NotifyIconW").Call(op, uintptr(unsafe.Pointer(&n)))) != 0 && !remove
+	// The shell may have restarted or dropped our icon. NIM_MODIFY also
+	// confirms that there is still a real entry through which to restore.
+	if a.tray && first(notify.Call(1, uintptr(unsafe.Pointer(&n)))) != 0 {
+		return
+	}
+	a.tray = first(notify.Call(0, uintptr(unsafe.Pointer(&n)))) != 0 // NIM_ADD
 }
 func (a *App) menu() {
 	var pt point

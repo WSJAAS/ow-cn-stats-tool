@@ -111,6 +111,10 @@ func (u *nativeUI) close() {
 	u.cancelPanel()
 	u.resetReports()
 	u.destroyEdits()
+	if u.d2d != nil {
+		u.d2d.close()
+		u.d2d = nil
+	}
 	for _, font := range u.fonts {
 		deleteObject.Call(font)
 	}

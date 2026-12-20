@@ -141,11 +141,11 @@ func (u *nativeUI) drawAI(x, y, w, h int) {
 	if len(indices) > 0 {
 		copyReport = u.copyAIReport
 	}
-	u.box(x, y, w, 87, 10, u.c.soft)
+	u.borderBox(x, y, w, 87, 9, u.c.soft, u.c.edge)
 	u.text(x+14, y+7, w-164, 25, -15, u.c.ink, "本页战绩")
-	u.text(x+14, y+33, w-164, 22, 13, u.c.ink, title)
+	u.text(x+14, y+33, w-164, 22, 13, u.c.sub, title)
 	u.button("aiCopyReport", "复制当前战绩", x+w-144, y+12, 130, 36, "primary", copyReport)
-	u.text(x+14, y+56, w-28, 23, 13, u.c.muted, "仅复制到剪贴板，包含战网昵称和编号，不含登录凭据、备注或队友名单。")
+	u.text(x+14, y+56, w-28, 23, 12, u.c.muted, "仅复制到剪贴板，包含战网昵称和编号，不含登录凭据、备注或队友名单。")
 
 	state, label, style := "已关闭", "开启查询", "soft"
 	if u.a.prefs.AllowAI {

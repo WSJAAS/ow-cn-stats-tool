@@ -250,7 +250,7 @@ func (u *nativeUI) drawPanel(w, h int) {
 	u.hit("panelSurface", "", x, y, width, height, nil)
 	u.hit("windowDrag", "", 0, 0, w, 56, nil)
 	u.hit("windowDrag", "", x, y, width, 54, nil)
-	u.box(x, y, width, height, 14, u.c.surface)
+	u.elevatedCard(x, y, width, height, 12, true)
 	x, y, width, height = x+20, y+12, width-40, height-28
 	id := "panelClose"
 	switch u.panel {
@@ -260,7 +260,7 @@ func (u *nativeUI) drawPanel(w, h int) {
 	u.backButton(id, x, y)
 	right := headingRight(w, x+width, y)
 	u.text(x+86, y, right-x-86, 32, -19, u.c.ink, title)
-	u.box(x, y+42, width, 1, 0, u.c.edge)
+	u.hairline(x, y+42, width, 1, u.c.divider)
 	y, height = y+52, height-52
 	switch u.panel {
 	case "ai":
@@ -309,16 +309,16 @@ func (u *nativeUI) drawManual(x, y, w, h int) {
 	if supportsScan {
 		tabX += 110
 	}
-	u.box(tabX, y, 104, 32, 8, u.c.tint)
-	u.center(tabX, y, 104, 32, -14, u.c.accent, "手动凭据")
-	u.text(x, y+44, w, 22, -14, u.c.ink, "角色 ID")
+	u.borderBox(tabX, y, 104, 32, 7, u.c.tint, u.c.accentRing)
+	u.center(tabX, y, 104, 32, -13, u.c.accent, "手动凭据")
+	u.text(x, y+44, w, 22, -13, u.c.ink, "角色 ID")
 	u.edit("role", "", "role_id · 粘贴 JSON 时可留空", x, y+70, w, 34, false)
-	u.text(x, y+116, w, 22, -14, u.c.ink, "战绩 Token 或凭据 JSON")
+	u.text(x, y+116, w, 22, -13, u.c.ink, "战绩 Token 或凭据 JSON")
 	u.edit("token", "", "粘贴已有战绩凭据", x, y+142, w, 34, true)
-	u.text(x, y+183, w, 22, 13, u.c.muted, "支持 role_id 或 roleId 与 token 字段，可含 result。请勿填写账号密码或整段 Cookie。")
-	u.box(x, y+218, w, 50, 8, u.c.soft)
-	u.text(x+12, y+221, w-24, 22, 13, u.c.muted, "仅保存一个账号的战绩授权，由当前 Windows 用户加密。")
-	u.text(x+12, y+243, w-24, 22, 13, u.c.muted, "验证成功后才会替换已有凭据。")
+	u.text(x, y+183, w, 22, 12, u.c.muted, "支持 role_id 或 roleId 与 token 字段，可含 result。请勿填写账号密码或整段 Cookie。")
+	u.borderBox(x, y+216, w, 52, 8, u.c.soft, u.c.edge)
+	u.text(x+12, y+220, w-24, 22, 12, u.c.sub, "仅保存一个账号的战绩授权，由当前 Windows 用户 DPAPI 加密。")
+	u.text(x+12, y+242, w-24, 22, 12, u.c.muted, "验证成功后才会替换已有凭据。")
 	u.panelSubmitButton(x, y+h-36, w, "loginSubmit", "验证并登录")
 }
 
@@ -679,13 +679,13 @@ func (u *nativeUI) drawLogTable(x, y, w, h int, rows []diagnostics.Entry) {
 				values[i] = "—"
 			}
 		}
-		u.text(x+8, top, 123, rowH, 13, u.c.muted, values[0])
-		u.text(x+134, top, w-466, rowH, 13, ink, values[1])
-		u.text(x+w-330, top, 72, rowH, 13, state, values[2])
-		u.text(x+w-258, top, 174, rowH, 13, u.c.muted, values[3])
-		u.right(x+w-84, top, 72, rowH, 13, u.c.muted, values[4])
+		u.monoText(x+8, top, 123, rowH, 12, u.c.muted, values[0])
+		u.text(x+134, top, w-466, rowH, 12, ink, values[1])
+		u.text(x+w-330, top, 72, rowH, -12, state, values[2])
+		u.monoText(x+w-258, top, 174, rowH, 12, u.c.muted, values[3])
+		u.monoRight(x+w-84, top, 72, rowH, 12, u.c.muted, values[4])
 	}
-	u.box(x, y, w, rowH, 6, u.c.soft)
+	u.borderBox(x, y, w, rowH, 6, u.c.soft, u.c.divider)
 	line(y, [5]string{"时间", "事件", "结果", "状态码", "耗时"}, "")
 	y, h = y+rowH, h-rowH
 	total := len(rows) * rowH
@@ -702,7 +702,7 @@ func (u *nativeUI) drawLogTable(x, y, w, h int, rows []diagnostics.Entry) {
 			break
 		}
 		line(top, logColumns(rows[i]), rows[i].Result)
-		u.box(x, top+rowH-1, w, 1, 0, u.c.edge)
+		u.hairline(x, top+rowH-1, w, 1, u.c.divider)
 	}
 	done()
 	u.scrollbar(x+w-4, y, h, total, u.scrollPanel)

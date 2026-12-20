@@ -12,19 +12,49 @@ import (
 	"ow-cn-stats-tool/internal/dashen"
 )
 
+func miniAlphaTrack(w int) (x, width int) {
+	width = min(72, max(54, w/5))
+	x = w - 22 - 34 - width
+	return x, width
+}
+
 // Keep the controls and their hit rectangles fixed while the data changes.
-// At the minimum size all three match links still have their own row.
+// Minimalist chrome keeps the visual center firmly on rank cards and recent matches.
 func (u *nativeUI) drawMini(w, h int) {
-	u.box(0, 0, w, 36, 0, u.c.surface)
-	u.hit("drag", "拖动小窗", 0, 0, 26, 36, func() {})
-	for i := 0; i < 6; i++ {
-		u.box(9+5*(i%2), 11+6*(i/2), 3, 3, 1, u.c.muted)
+	const headH = 34
+	u.box(0, 0, w, headH, 0, u.c.chrome)
+	if u.useD2D() {
+		glow := float32(0.5)
+		if u.c.dark {
+			glow = 0.72
+		}
+		u.d2d.drawTopGlow(10, 0, float32(w-20), 1.4, u.c.accent, u.c.cyan, glow)
 	}
-	u.edit("query", "", "战网名#编号 / 本地昵称", 26, 4, w-156, 28, false)
-	u.button("search", "查", w-126, 4, 27, 28, "active", u.focusQuery)
-	u.button("quick", "常用", w-97, 4, 36, 28, "plain", u.quick)
-	u.button("main", "展开", w-60, 4, 36, 28, "plain", func() { u.a.show(false) })
-	u.button("hide", "×", w-24, 4, 24, 28, "plain", u.a.hide)
+	u.hairline(0, headH-1, w, 1, u.c.edge)
+
+	// Minimalist drag grip dots.
+	u.hit("drag", "拖动小窗", 0, 0, 22, headH, func() {})
+	gripCol := u.c.muted
+	if u.hover == "drag" {
+		gripCol = u.c.ink
+	}
+	u.vectorIcon("grip", 4, 10, 14, gripCol)
+
+	// Clean blank search box (no placeholder text) + minimalist right-hand vector icons.
+	const btnSize, btnGap = 24, 3
+	rightBlock := 4*btnSize + 3*btnGap + 8
+	searchW := max(72, w-24-rightBlock-6)
+	u.edit("query", "", "", 22, 5, searchW, 24, false)
+
+	rx := 22 + searchW + 5
+	u.iconButton("search", "search", "查询玩家", rx, 5, btnSize, btnSize, "active", 13, u.focusQuery)
+	rx += btnSize + btnGap
+	u.iconButton("quick", "quick", "收藏与历史", rx, 5, btnSize, btnSize, "plain", 13, u.quick)
+	rx += btnSize + btnGap
+	u.iconButton("main", "expand", "展开主窗口", rx, 5, btnSize, btnSize, "plain", 13, func() { u.a.show(false) })
+	rx += btnSize + btnGap
+	u.iconButton("hide", "close", "隐藏到托盘", rx, 5, btnSize, btnSize, "close", 12, u.a.hide)
+
 	if u.profile == nil {
 		u.stopMotion()
 		u.drawMiniEmpty(w, h)
@@ -38,8 +68,8 @@ func (u *nativeUI) drawMini(w, h int) {
 		top := u.drawMiniPlayer(w, h, f)
 		roleHeight := min(54, 40+max(0, h-225)/4)
 		u.drawMiniRoles(w, top, roleHeight, f)
-		top += roleHeight + 2
-		u.drawMiniRecent(w, top, h-29-top, matches, f)
+		top += roleHeight + 4
+		u.drawMiniRecent(w, top, h-28-top, matches, f)
 	}
 	u.drawMiniTools(w, h)
 }
@@ -55,55 +85,60 @@ func (u *nativeUI) drawMiniEmpty(w, h int) {
 	if u.profileBusy {
 		label, action = "正在读取…", nil
 	}
-	u.drawProductIcon(w/2-25, h/2-50, 50)
-	u.button("login", label, w/2-60, h/2+16, 120, 34, "primary", action)
+	u.drawProductIcon(w/2-24, h/2-46, 48)
+	u.button("login", label, w/2-58, h/2+14, 116, 32, "primary", action)
 }
 
 func (u *nativeUI) drawMiniPlayer(w, h int, f miniFrame) int {
 	p := u.profile.Player
-	height := 36
+	const topY = 34
+	height := 34
 	if h >= 282 && p.Note != "" {
-		height = 48
+		height = 44
 	}
-	center := 36 + height/2
+	center := topY + height/2
+	nameW := w - 160
 	nameH := height
 	if p.Note != "" {
 		nameH = height/2 + 2
-		u.text(10, 36+nameH, w-198, height-nameH, 12, u.c.muted, p.Note)
+		u.text(10, topY+nameH-2, nameW, height-nameH+2, 11, u.c.muted, p.Note)
 	}
-	u.text(10, 36, w-198, nameH, -15, u.c.ink, p.Name)
-	u.hit("miniPlayer", strings.TrimSpace(p.Name+"\n"+p.Note), 8, 36, w-196, height, nil)
-	star := "☆"
-	if p.Favorite {
-		star = "★"
-	}
-	if !u.previewing {
-		u.button("favorite", star, w-187, center-13, 26, 26, "plain", u.favorite)
-		u.button("refresh", "刷新", w-160, center-13, 40, 26, "plain", u.refresh)
+	u.text(10, topY, nameW, nameH, -14, u.c.ink, p.Name)
+	u.hit("miniPlayer", strings.TrimSpace(p.Name+"\n"+p.Note), 8, topY, nameW+2, height, nil)
+
+	if u.previewing {
+		u.text(w-150, center-12, 54, 24, 11, u.c.muted, "本机记录")
 	} else {
-		u.text(w-185, center-13, 65, 26, 12, u.c.muted, "本机记录")
+		starIcon, starHint, starStyle := "star", "收藏玩家", "plain"
+		if p.Favorite {
+			starIcon, starHint, starStyle = "starFill", "取消收藏", "active"
+		}
+		u.iconButton("favorite", starIcon, starHint, w-148, center-12, 24, 24, starStyle, 13, u.favorite)
+		u.iconButton("refresh", "refresh", "刷新战绩", w-122, center-12, 24, 24, "plain", 13, u.refresh)
 	}
-	// An opaque track with one moving thumb makes both modes discoverable.
-	x, y := w-114, center-14
-	u.box(x, y, 106, 28, 8, u.c.surface)
-	u.box(x+2+int(math.Round(f.slider*51)), y+2, 51, 24, 7, u.c.tint)
+
+	// Compact tactical mode pill switcher.
+	sx, sy := w-94, center-12
+	u.borderBox(sx, sy, 86, 24, 6, u.c.inputBg, u.c.edge)
+	thumbX := sx + 2 + int(math.Round(f.slider*41))
+	u.box(thumbX, sy+2, 41, 20, 5, u.c.accent)
 	for i, mode := range []string{"sport", "leisure"} {
-		xx := x + 2 + i*51
+		xx := sx + 2 + i*41
 		active := u.targetMode() == mode
-		hot := u.hit("miniMode-"+mode, "", xx, y, 51, 28, func() {
+		hot := u.hit("miniMode-"+mode, "", xx, sy, 41, 24, func() {
 			if mode != u.targetMode() {
 				u.loadMatches(mode, 1, false)
 			}
 		})
-		ink, size := u.c.muted, 13
+		ink, size := u.c.muted, 12
 		if active {
-			ink, size = u.c.accent, -13
+			ink, size = rgb(0xffffff), -12
 		} else if hot {
 			ink = u.c.ink
 		}
-		u.center(xx, y, 51, 28, size, ink, modeLabel(mode))
+		u.center(xx, sy, 41, 24, size, ink, modeLabel(mode))
 	}
-	return 36 + height
+	return topY + height
 }
 
 func miniRoleName(role string) string {
@@ -159,34 +194,49 @@ func (u *nativeUI) drawMiniRoles(w, y, h int, f miniFrame) {
 		hot := u.hit("miniRole-"+key, hint, x, y, width, h, func() { u.selectMiniRole(key) })
 		amount := f.highlight[i]
 		if hot && !selected {
-			amount = max(amount, 0.45)
+			amount = max(amount, 0.35)
 		}
 		bg := mixMiniColor(u.c.surface, u.c.tint, amount)
-		u.box(x, y, width, h, 8, bg)
-		if amount > 0 {
-			u.box(x+6, y+h-3, width-12, 2, 1, mixMiniColor(bg, u.c.accent, amount))
+		edge := mixMiniColor(u.c.edge, u.c.accentRing, amount)
+		u.borderBox(x, y, width, h, 7, bg, edge)
+		tier := rankIndex(value)
+		if tier >= 0 && u.targetMode() == "sport" {
+			if tierCol, ok := tiers[rankNames[tier]]; ok {
+				strength := float32(0.14)
+				if u.c.dark {
+					strength = 0.22
+				}
+				u.rankGlow(x+1, y+1, width-2, h-2, 6, tierCol, float32(x+44), float32(y+h/2), 36, float32(h)*0.75, strength)
+			}
+		}
+		if amount > 0.02 {
+			u.box(x+8, y+h-3, width-16, 2, 1, mixMiniColor(bg, u.c.accent, amount))
 		}
 		cy := y + h/2
-		if tier := rankIndex(value); tier >= 0 && u.targetMode() == "sport" {
-			u.drawRole(key, x+2, cy-15, 30)
-			u.rankArt(tier, x+34, cy-13, 26)
-			u.center(x+60, cy-13, width-61, 26, -13, u.c.ink, strings.ReplaceAll(value, " ", ""))
+		roleInk := u.c.ink
+		if selected {
+			roleInk = u.c.accent
+		}
+		if tier >= 0 && u.targetMode() == "sport" {
+			u.drawRoleTinted(key, x+5, cy-13, 26, roleInk)
+			u.rankArt(tier, x+32, cy-12, 24)
+			u.center(x+56, cy-12, width-58, 24, -12, u.c.ink, strings.ReplaceAll(value, " ", ""))
 		} else {
-			u.roleIcon(i, x+3, cy-18)
-			u.center(x+39, cy-13, width-42, 26, -14, u.c.ink, value)
+			u.drawRoleTinted(key, x+7, cy-14, 28, roleInk)
+			u.monoCenter(x+37, cy-12, width-40, 24, -13, u.c.ink, value)
 		}
 	}
 }
 
 func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame) {
-	head := min(30, max(23, h-66))
+	head := min(26, max(21, h-66))
 	busy := u.listBusy || u.profileBusy
 	label := "近期对局"
 	if len(rows) > 0 {
 		label = fmt.Sprintf("近 %d 场", len(rows))
 	}
 	if u.miniRole != "" {
-		u.hit("miniAll", "清除位置筛选", 8, y, 93, head, func() { u.selectMiniRole("") })
+		u.hit("miniAll", "清除位置筛选", 8, y, 86, head, func() { u.selectMiniRole("") })
 		label += " ×"
 	}
 	if busy {
@@ -194,17 +244,17 @@ func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame)
 	} else if u.miniSearching {
 		label = "补读中…"
 	}
-	u.text(10, y, 100, head, -12, u.c.accent, label)
+	u.text(10, y, 92, head, -12, u.c.accent, label)
 	if len(rows) > 0 {
 		sum := summarize(rows)
-		u.center(101, y, w-204, head, 12, u.c.muted, "胜率 "+sum.winRate+"   KDA "+sum.kda)
-		u.right(w-112, y, 91, head, 12, u.c.muted, "击 / 助 / 死")
+		u.monoCenter(92, y, w-188, head, 11, u.c.sub, "胜率 "+sum.winRate+" · KDA "+sum.kda)
+		u.right(w-102, y, 84, head, 11, u.c.muted, "击 / 助 / 死")
 	}
 	y, h = y+head, h-head
-	rowH := h / miniMatchCount
-	u.box(8, y, w-16, h, 8, u.c.surface)
+	rowH := (h - 6) / miniMatchCount
+	u.card(6, y, w-12, h, 9, false)
 	for i, m := range rows {
-		u.drawMiniRow(w, y+i*rowH, rowH, m, f.reveal, busy || u.previewing)
+		u.drawMiniRow(w, y+4+i*rowH, rowH, m, f.reveal, busy || u.previewing)
 	}
 	if len(rows) == miniMatchCount {
 		return
@@ -246,32 +296,32 @@ func (u *nativeUI) drawMiniRow(w, y, h int, m dashen.Match, p float64, busy bool
 	// Ease the text into the new row, leaving the hit region stationary.
 	if h >= 42 {
 		line := y + h/2 + 1
-		u.text(41, line, 84, 18, 11, u.c.muted, matchDate(m.Begin))
-		u.text(129, line, 80, 18, 11, u.c.muted, "伤害 "+fmtInt(m.Damage))
+		u.monoText(42, line, 86, 17, 10, u.c.muted, matchDate(m.Begin))
+		u.monoText(130, line, 80, 17, 10, u.c.muted, "伤 "+fmtInt(m.Damage))
 		if w >= 400 {
-			u.text(216, line, w-316, 18, 11, u.c.muted, "抵挡 "+fmtInt(m.Resist))
+			u.monoText(214, line, w-312, 17, 10, u.c.muted, "挡 "+fmtInt(m.Resist))
 		}
-		u.right(w-96, line, 73, 18, 11, u.c.muted, "治疗 "+fmtInt(m.Heal))
+		u.monoRight(w-98, line, 72, 17, 10, u.c.muted, "治 "+fmtInt(m.Heal))
 		y += (h - 42) / 2
-		h = 22
+		h = 21
 	}
-	offset := int(math.Round((1 - p) * float64(min(4, (h-18)/2))))
+	offset := int(math.Round((1 - p) * float64(min(4, max(0, (h-18)/2)))))
 	y += offset
 	fade := func(fg colorRef) colorRef { return mixMiniColor(bg, fg, 0.35+0.65*p) }
-	u.drawRole(m.RoleType, 12, y+(h-20)/2, 20)
-	heroW := min(94, (w-40)/5)
-	u.text(41, y, heroW-2, h, -13, fade(u.c.ink), dash(m.Hero))
-	remaining := w - 41 - heroW - 114
-	scoreW := min(65, max(38, remaining/3))
-	u.text(41+heroW, y, remaining-scoreW, h, 12, fade(u.c.muted), dash(m.Map))
-	u.center(w-114-scoreW, y, scoreW, h, 12, fade(u.c.muted), matchScore(m))
+	u.drawRole(m.RoleType, 17, y+(h-19)/2-1, 19)
+	heroW := min(92, (w-44)/5)
+	u.text(42, y-1, heroW-2, h, -12, fade(u.c.ink), dash(m.Hero))
+	remaining := w - 42 - heroW - 112
+	scoreW := min(62, max(36, remaining/3))
+	u.text(42+heroW, y-1, remaining-scoreW, h, 11, fade(u.c.muted), dash(m.Map))
+	u.monoCenter(w-112-scoreW, y-1, scoreW, h, 11, fade(u.c.muted), matchScore(m))
 	kda := kdaText(m.Stats)
-	if len([]rune(kda)) > 12 {
+	if len([]rune(kda)) > 11 {
 		kda = strings.ReplaceAll(kda, " ", "")
 	}
-	u.right(w-114, y, 91, h, 13, fade(u.c.ink), kda)
+	u.monoRight(w-112, y-1, 86, h, -12, fade(u.c.ink), kda)
 	if open != nil {
-		u.center(w-23, y, 14, h, 14, fade(u.c.muted), "›")
+		u.vectorIcon("chevronRight", w-24, y+(h-11)/2-1, 11, fade(u.c.muted))
 	}
 }
 
@@ -305,15 +355,19 @@ func (u *nativeUI) miniSummary() string {
 }
 
 func (u *nativeUI) drawMiniTools(w, h int) {
-	y := h - 28
+	const barH = 26
+	y := h - barH
+	u.box(0, y, w, barH, 0, u.c.chrome)
+	u.hairline(0, y, w, 1, u.c.divider)
+
 	message, retry := u.reportError, u.retry
 	if u.miniMoreError != "" {
 		message, retry = u.miniMoreError, u.fillMiniMatches
 	}
 	if message != "" && retry != nil {
-		u.text(9, y, w-96, 28, 12, u.c.bad, message)
-		u.hit("miniError", message, 8, y, w-96, 28, nil)
-		u.button("retry", "重试", w-80, y+2, 56, 24, "danger", retry)
+		u.text(9, y, w-94, barH, 11, u.c.bad, message)
+		u.hit("miniError", message, 8, y, w-94, barH, nil)
+		u.button("retry", "重试", w-78, y+2, 52, 22, "danger", retry)
 	} else {
 		var own, copyRecent func()
 		if u.signedIn {
@@ -328,24 +382,44 @@ func (u *nativeUI) drawMiniTools(w, h int) {
 				}
 			}
 		}
-		u.button("miniSelf", "本人", 4, y+2, 40, 24, "plain", own)
-		u.button("miniCopy", "复制", 45, y+2, 40, 24, "plain", copyRecent)
-		u.button("settings", "设置", 86, y+2, 40, 24, "plain", u.openSettings)
-		u.text(w-197, y, 45, 28, 12, u.c.muted, "透明度")
+		// Minimalist icon-only quick controls (tooltips on hover).
+		u.iconButton("miniSelf", "self", "本人战绩", 6, y+2, 24, 22, "plain", 13, own)
+		u.iconButton("miniCopy", "copy", "复制近期战绩", 32, y+2, 24, 22, "plain", 13, copyRecent)
+		u.iconButton("settings", "settings", "设置", 58, y+2, 24, 22, "plain", 13, u.openSettings)
+
+		// Minimalist opacity icon + anti-aliased D2D slider (no verbose label text).
 		alpha := u.a.prefs.Opacity
 		if u.alpha != 0 {
 			alpha = u.alpha
 		}
-		u.hit("alpha", "小窗不透明度", w-151, y, 88, 28, func() {})
-		dx := (alpha - 70) * 80 / 30
-		u.box(w-147, y+12, 80, 4, 2, u.c.edge)
-		u.box(w-147, y+12, dx, 4, 2, u.c.accent)
-		u.box(w-153+dx, y+8, 12, 12, 6, u.c.accent)
-		u.right(w-62, y, 40, 28, 12, u.c.muted, strconv.Itoa(alpha)+"%")
+		trackX, trackW := miniAlphaTrack(w)
+		u.vectorIcon("opacity", trackX-18, y+7, 12, u.c.muted)
+		hotAlpha := u.hit("alpha", fmt.Sprintf("小窗不透明度 %d%%", alpha), trackX-6, y, trackW+12, barH, func() {})
+		dx := (alpha - 70) * trackW / 30
+		u.progressBar(trackX, y+11, trackW, 4, float64(alpha-70)/30.0, u.c.accent, u.c.accentHover)
+		if u.useD2D() {
+			r := float32(5.0)
+			if hotAlpha || u.down == "alpha" {
+				r = 5.8
+			}
+			cx, cy := float32(trackX+dx), float32(y+13)
+			u.d2d.fillEllipse(cx, cy, r+1.2, r+1.2, u.c.chrome, 1)
+			u.d2d.fillEllipse(cx, cy, r, r, u.c.accent, 1)
+		} else {
+			u.box(trackX+dx-5, y+8, 10, 10, 5, u.c.accent)
+		}
+		pctCol := u.c.muted
+		if u.down == "alpha" || hotAlpha {
+			pctCol = u.c.accent
+		}
+		u.monoRight(trackX+trackW+4, y, 32, barH, 10, pctCol, strconv.Itoa(alpha)+"%")
 	}
+
+	// Minimalist bottom-right resize corner dots.
 	u.hit("resize", "调整小窗大小", w-20, h-24, 20, 24, func() {})
-	for i := 0; i < 3; i++ {
-		u.box(w-6-i*4, h-6, 2+i*4, 2, 0, u.c.muted)
-		h -= 4
+	resizeCol := u.c.muted
+	if u.hover == "resize" {
+		resizeCol = u.c.accent
 	}
+	u.vectorIcon("resize", w-16, h-16, 12, resizeCol)
 }

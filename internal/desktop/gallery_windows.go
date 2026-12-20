@@ -54,7 +54,7 @@ func (u *nativeUI) drawGallery(w, h int) {
 	u.hit("panelSurface", "", x, y, width, height, nil)
 	u.hit("windowDrag", "", 0, 0, w, 56, nil)
 	u.hit("windowDrag", "", x, y, width, 54, nil)
-	u.box(x, y, width, height, 16, u.c.surface)
+	u.elevatedCard(x, y, width, height, 12, true)
 	u.backButton("galleryClose", x+18, y+12)
 	u.text(x+104, y+12, 146, 32, -20, u.c.ink, "段位一览")
 
@@ -69,30 +69,51 @@ func (u *nativeUI) drawGallery(w, h int) {
 		ch := y + (row+1)*(height+gap)/3 - gap - yy
 		active := i == u.galleryRank
 		hot := u.hit("gallery-"+strconv.Itoa(i), "", xx, yy, cw, ch, func() { u.galleryRank = i; u.redraw() })
-		fill, ink, size := u.c.soft, u.c.ink, 14
-		if hot || active {
-			fill, ink = u.c.tint, u.c.accent
-		}
+		tierCol := tiers[name]
+		fill, border, ink, size := u.c.soft, u.c.edge, u.c.ink, 13
 		if active {
-			u.box(xx, yy, cw, ch, 11, u.c.accent)
-			u.box(xx+2, yy+2, cw-4, ch-4, 9, fill)
-			size = -14
-		} else {
-			u.box(xx, yy, cw, ch, 11, fill)
+			fill, border, ink, size = mixMiniColor(u.c.surface, tierCol, 0.14), tierCol, tierCol, -14
+			if u.c.dark {
+				ink = u.c.ink
+			}
+		} else if hot {
+			fill, border = u.c.elevated, tierCol
+		}
+		u.borderBox(xx, yy, cw, ch, 9, fill, border)
+		if active {
+			strength := float32(0.20)
+			if u.c.dark {
+				strength = 0.30
+			}
+			u.rankGlow(xx+1, yy+1, cw-2, ch-2, 8, tierCol, float32(xx+cw/2), float32(yy+ch/2-8), float32(cw)*0.55, float32(ch)*0.55, strength)
+			if u.useD2D() {
+				u.d2d.strokeRoundRect(float32(xx), float32(yy), float32(cw), float32(ch), 9, 1.5, tierCol, 0.95)
+			}
 		}
 		// Step by 8 DIP to bound the number of cached sizes while resizing.
 		icon := min(cw-20, ch-42) / 8 * 8
 		u.rankArt(i, xx+(cw-icon)/2, yy+(ch-26-icon)/2, icon)
-		u.center(xx, yy+ch-32, cw, 24, size, ink, name)
+		u.center(xx, yy+ch-30, cw, 22, size, ink, name)
 	}
 }
 
 func (u *nativeUI) drawRankPortrait(x, y, w, h int) {
 	i := u.galleryRank
 	name := rankNames[i]
-	u.box(x, y, w, h, 12, mixMiniColor(u.c.surface, tiers[name], 0.1))
-	size := min(184, w-36, h-80)
-	top := y + (h-size-56)/2
+	tierCol := tiers[name]
+	bg := mixMiniColor(u.c.soft, tierCol, 0.08)
+	u.borderBox(x, y, w, h, 10, bg, mixMiniColor(u.c.edge, tierCol, 0.45))
+	strength := float32(0.28)
+	if u.c.dark {
+		strength = 0.42
+	}
+	u.rankGlow(x+1, y+1, w-2, h-2, 9, tierCol, float32(x+w/2), float32(y+h/2-18), float32(w)*0.58, float32(h)*0.48, strength)
+	if u.useD2D() {
+		u.d2d.drawTopGlow(float32(x+12), float32(y)+0.5, float32(w-24), 1.5, tierCol, u.c.cyan, 0.72)
+	}
+	size := min(184, w-36, h-88)
+	top := y + (h-size-64)/2
 	u.rankArt(i, x+(w-size)/2, top, size)
-	u.center(x, top+size+18, w, 34, -22, u.c.ink, name)
+	u.center(x, top+size+16, w, 32, -22, u.c.ink, name)
+	u.monoCenter(x, top+size+48, w, 20, 11, u.c.muted, "COMPETITIVE TIER "+strconv.Itoa(i+1)+" / 9")
 }

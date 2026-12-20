@@ -19,6 +19,7 @@ var roleArt embed.FS
 type iconKey struct {
 	name string
 	size int
+	ink  colorRef
 }
 
 type iconCache struct {
@@ -32,12 +33,19 @@ func (u *nativeUI) releaseIcons() {
 		user.NewProc("DestroyIcon").Call(h)
 	}
 	u.icons = iconCache{}
+	if u.d2d != nil {
+		u.d2d.releaseBitmaps()
+	}
 }
 
 func (u *nativeUI) drawRole(key string, x, y, size int) {
+	u.drawRoleTinted(key, x, y, size, u.c.ink)
+}
+
+func (u *nativeUI) drawRoleTinted(key string, x, y, size int, ink colorRef) {
 	for _, k := range roleKeys {
 		if key == k {
-			u.drawIconAsset(k, x, y, size, u.c.ink)
+			u.drawIconAsset(k, x, y, size, ink)
 			return
 		}
 	}
@@ -58,11 +66,15 @@ func (u *nativeUI) drawIconAsset(name string, x, y, logical int, ink colorRef) {
 	if logical <= 0 || y+logical <= u.area.y || y >= u.area.y+u.area.h {
 		return
 	}
+	if u.useD2D() {
+		u.drawIconAssetD2D(name, x, y, logical, ink)
+		return
+	}
 	if u.icons.handles == nil || u.icons.dpi != u.dpi || u.icons.ink != u.c.ink {
 		u.releaseIcons()
 		u.icons = iconCache{u.dpi, u.c.ink, make(map[iconKey]uintptr)}
 	}
-	key := iconKey{name, logical}
+	key := iconKey{name: name, size: logical, ink: ink}
 	h := u.icons.handles[key]
 	if h == 0 {
 		data, err := roleArt.ReadFile("roles/" + name + ".png")
@@ -80,6 +92,36 @@ func (u *nativeUI) drawIconAsset(name string, x, y, logical int, ink colorRef) {
 	user.NewProc("DrawIconEx").Call(u.dc, uintptr(u.px(x)), uintptr(u.px(y)), h, uintptr(u.px(logical)), uintptr(u.px(logical)), 0, 0, 3)
 }
 
+func (u *nativeUI) drawIconAssetD2D(name string, x, y, logical int, ink colorRef) {
+	if u.d2d.bmpDPI != u.dpi {
+		for k, v := range u.d2d.bitmaps {
+			comRelease(v.bmp)
+			delete(u.d2d.bitmaps, k)
+		}
+		u.d2d.bmpDPI = u.dpi
+	}
+	key := iconKey{name: name, size: logical, ink: ink}
+	entry, ok := u.d2d.bitmaps[key]
+	if !ok {
+		data, err := roleArt.ReadFile("roles/" + name + ".png")
+		if err != nil || len(data) == 0 {
+			return
+		}
+		px := max(1, u.px(logical))
+		bgra, dim := filteredIconBGRA(data, px, ink)
+		if len(bgra) == 0 || dim <= 0 {
+			return
+		}
+		bmp := u.d2d.createBitmap(dim, dim, bgra)
+		if bmp == nil {
+			return
+		}
+		entry = cachedBitmap{bmp: bmp, w: dim, h: dim}
+		u.d2d.bitmaps[key] = entry
+	}
+	u.d2d.drawBitmap(entry.bmp, entry.w, entry.h, float32(x), float32(y), float32(logical), float32(logical), 0)
+}
+
 // The nine square badges have different transparent margins. Keep their
 // centers and proportions, leaving a small inset even on 26px match rows.
 func badgeBounds(src *image.RGBA) image.Rectangle {
@@ -95,13 +137,10 @@ func badgeBounds(src *image.RGBA) image.Rectangle {
 	return r.Inset(max(0, inset-r.Dx()/28))
 }
 
-// USER32 otherwise samples a single source pixel per destination pixel.
-// Average the premultiplied colors before creating each cached small HICON,
-// keeping outlines smooth without introducing a matte around transparent art.
-func filteredIcon(data []byte, size int, ink colorRef) []byte {
+func filterIconRGBA(data []byte, size int, ink colorRef) *image.RGBA {
 	im, err := png.Decode(bytes.NewReader(data))
 	if err != nil || size <= 0 || im.Bounds().Dx() != im.Bounds().Dy() {
-		return data
+		return nil
 	}
 	src := image.NewRGBA(im.Bounds())
 	bounds := src.Rect
@@ -138,6 +177,29 @@ func filteredIcon(data []byte, size int, ink colorRef) []byte {
 				dst.Pix[y*dst.Stride+x*4+ch] = byte((v + area/2) / area)
 			}
 		}
+	}
+	return dst
+}
+
+func filteredIconBGRA(data []byte, size int, ink colorRef) ([]byte, int) {
+	dst := filterIconRGBA(data, size, ink)
+	if dst == nil {
+		return nil, 0
+	}
+	// Go image.RGBA is already premultiplied; swap R and B for Direct2D BGRA8.
+	for i := 0; i < len(dst.Pix); i += 4 {
+		dst.Pix[i], dst.Pix[i+2] = dst.Pix[i+2], dst.Pix[i]
+	}
+	return dst.Pix, dst.Bounds().Dx()
+}
+
+// USER32 otherwise samples a single source pixel per destination pixel.
+// Average the premultiplied colors before creating each cached small HICON,
+// keeping outlines smooth without introducing a matte around transparent art.
+func filteredIcon(data []byte, size int, ink colorRef) []byte {
+	dst := filterIconRGBA(data, size, ink)
+	if dst == nil {
+		return data
 	}
 	var buf bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestSpeed}

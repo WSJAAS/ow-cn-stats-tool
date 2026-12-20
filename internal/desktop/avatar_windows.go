@@ -147,6 +147,21 @@ type avatarHeader struct {
 }
 
 func (c *canvas) paintAvatar(x, y, size int, bitmap *avatarBitmap) bool {
+	if c.useD2D() {
+		if c.d2d.avatarId != bitmap || c.d2d.avatarB == nil {
+			comRelease(c.d2d.avatarB)
+			c.d2d.avatarB = c.d2d.createBitmap(bitmap.side, bitmap.side, bitmap.bgra)
+			c.d2d.avatarId = bitmap
+		}
+		if c.d2d.avatarB == nil {
+			return false
+		}
+		ok := c.d2d.drawBitmap(c.d2d.avatarB, bitmap.side, bitmap.side, float32(x), float32(y), float32(size), float32(size), float32(size)/2)
+		if ok {
+			c.d2d.strokeCircle(float32(x)+float32(size)/2, float32(y)+float32(size)/2, float32(size)/2, 1.5, c.c.accent, 0.72)
+		}
+		return ok
+	}
 	state := first(gdi.NewProc("SaveDC").Call(c.dc))
 	if state == 0 {
 		return false
@@ -182,6 +197,13 @@ func (u *nativeUI) drawAvatar(x, y, size int) {
 	initial, _ := utf8.DecodeRuneInString(u.profile.Player.Name)
 	if initial == utf8.RuneError {
 		initial = '玩'
+	}
+	if u.useD2D() {
+		r := float32(size) / 2
+		u.d2d.fillEllipse(float32(x)+r, float32(y)+r, r, r, u.c.tint, 1)
+		u.d2d.strokeCircle(float32(x)+r, float32(y)+r, r, 1.5, u.c.accent, 0.72)
+		u.center(x, y, size, size, -size*2/5, u.c.accent, string(initial))
+		return
 	}
 	u.box(x, y, size, size, size/4, u.c.tint)
 	u.center(x, y, size, size, -size*2/5, u.c.accent, string(initial))
