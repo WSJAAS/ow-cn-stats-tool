@@ -97,7 +97,7 @@ func TestWin32SettingsDetails(t *testing.T) {
 		if !stored.DisableArchive || stored.MainKey != "" || stored.ReduceMotion || stored.Opacity != 100 {
 			return fmt.Errorf("privacy applied unrelated settings: %+v", stored)
 		}
-		if err := pressKey(a, 27); err != nil {
+		if err := click("settings"); err != nil {
 			return err
 		}
 		if err := nativeWait(a, "return to settings", func(u *nativeUI) bool {

@@ -302,7 +302,7 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 		s.revision++
 		s.archives.invalidate()
 		s.client = nil
-		s.owner = ""
+		s.owner, s.previewOwner = "", ""
 		s.name = ""
 		s.notice = err.Error()
 		if auth.Clear(s.path()) != nil {
@@ -337,7 +337,10 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 		((route == "profile" && p.Self) || (route != "profile" && route != "check" && p.ID == s.owner))
 	s.mu.Unlock()
 	if record {
-		s.archives.record(ctx, archiveStamp, p, result)
+		saved := s.archives.record(ctx, archiveStamp, p, result)
+		if saved && route == "profile" {
+			s.rememberPreviewOwner(ctx, archiveStamp, remember[0].ID)
+		}
 	}
 	if err != nil {
 		s.Event(route + "-failed")

@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"cmp"
-	"slices"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -71,16 +69,9 @@ func (u *nativeUI) edit(id, initial, placeholder string, x, y, w, h int, secret 
 		e.font = f
 	}
 	editWidth := w - 18
-	if id == "query" {
-		switch {
-		case u.query != "":
-			editWidth -= 25
-			u.button("clearQuery", "×", x+w-29, y+(h-24)/2, 24, 24, "plain", func() { u.clearQuery(); u.focus("query") })
-		case w >= 336:
-			editWidth -= 60
-			u.box(x+w-61, y+(h-22)/2, 52, 22, 4, u.c.soft)
-			u.center(x+w-61, y, 52, h, 12, u.c.muted, "Ctrl+K")
-		}
+	if id == "query" && u.query != "" {
+		editWidth -= 25
+		u.button("clearQuery", "×", x+w-29, y+(h-24)/2, 24, 24, "plain", func() { u.clearQuery(); u.focus("query") })
 	}
 	r := u.rect(x+9, y+(h-21)/2, editWidth, 21)
 	if r != e.r {
@@ -112,7 +103,7 @@ func (u *nativeUI) setValue(id, s string) {
 func (u *nativeUI) focus(id string) {
 	u.focusNext = id
 	if e := u.edits[id]; e != nil {
-		u.focusNext, u.tab = "", ""
+		u.focusNext = ""
 		setFocus.Call(e.h)
 		sendMessage.Call(e.h, 0xb1, 0, ^uintptr(0))
 		u.redraw()
@@ -141,13 +132,6 @@ func (u *nativeUI) popup(options []string, pick func(int)) {
 	}
 	var pt point
 	user.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&pt)))
-	for _, t := range u.hits {
-		if t.id == u.tab {
-			pt = point{int32(u.px(t.x)), int32(u.px(t.y + t.h))}
-			user.NewProc("ClientToScreen").Call(u.a.hwnd, uintptr(unsafe.Pointer(&pt)))
-			break
-		}
-	}
 	choice := int(first(user.NewProc("TrackPopupMenu").Call(menu, 0x102, uintptr(pt.X), uintptr(pt.Y), 0, u.a.hwnd, 0)))
 	if choice > 0 && choice <= len(options) {
 		pick(choice - 1)
@@ -243,7 +227,7 @@ func (u *nativeUI) lookup(submit bool) {
 		u.redraw()
 	})
 }
-func (u *nativeUI) scrollBy(delta int, mouse bool) {
+func (u *nativeUI) scrollBy(delta int) {
 	pos, limit := &u.scroll, u.maxScroll
 	switch {
 	case u.results:
@@ -253,174 +237,64 @@ func (u *nativeUI) scrollBy(delta int, mouse bool) {
 		pos = &u.scrollPanel
 	case u.detail != nil:
 		pos = &u.scoreScroll
-	case u.drawer || (mouse && u.mx >= 0 && u.mx < u.railWidth):
+	case u.drawer || (u.mx >= 0 && u.mx < u.railWidth):
 		pos, limit = &u.railScroll, u.railMax
 	}
 	*pos = max(0, min(limit, *pos+delta))
-	u.tab = ""
 	u.redraw()
 }
 
-// Controls are painted in stacking order. Tab follows visual rows instead.
-func (u *nativeUI) moveFocus(edit string, reverse bool) {
-	var order []target
-	for _, t := range u.hits {
-		switch t.id {
-		case "panelBackdrop", "scrim", "drag", "resize", "alpha", "clearQuery":
-			continue
-		}
-		if t.run != nil && !strings.HasPrefix(t.id, "scroll-") && !strings.HasPrefix(t.id, "candidate-") {
-			order = append(order, t)
-		}
-	}
-	if len(order) == 0 {
-		return
-	}
-	slices.SortStableFunc(order, func(a, b target) int {
-		if n := cmp.Compare(a.y+a.h/2, b.y+b.h/2); n != 0 {
-			return n
-		}
-		return cmp.Compare(a.x, b.x)
-	})
-	current := u.tab
-	if edit != "" {
-		current = "edit-" + edit
-	}
-	i := slices.IndexFunc(order, func(t target) bool { return t.id == current })
-	if reverse {
-		i = max(0, i) - 1
-	} else {
-		i++
-	}
-	id := order[(i+len(order))%len(order)].id
-	if name, ok := strings.CutPrefix(id, "edit-"); ok {
-		u.focus(name)
-		return
-	}
-	setFocus.Call(u.a.hwnd)
-	u.tab = id
-	u.redraw()
-}
-func keyHeld(key uintptr) bool { return first(user.NewProc("GetKeyState").Call(key))&0x8000 != 0 }
+// Only a focused EDIT owns text shortcuts. The parent window, native
+// popups and the sign-in WebView keep their own Windows message handling.
 func (u *nativeUI) key(m *winMessage) bool {
-	if m.Msg != 0x100 && m.Msg != 0x104 {
+	if m.Msg != 0x100 || m.Hwnd == u.a.hwnd {
 		return false
 	}
 	edit := u.focused()
-	if m.Hwnd != u.a.hwnd && edit == "" && !(m.W == 27 && u.panel == "scan" && first(user.NewProc("IsChild").Call(u.a.hwnd, m.Hwnd)) != 0) {
+	e := u.edits[edit]
+	if e == nil || m.Hwnd != e.h || e.composing {
 		return false
-	}
-	// Leave composition, including Enter/arrow keys, to the active input method.
-	if edit != "" && u.edits[edit].composing {
-		return false
-	}
-	// Local shortcuts only. Never intercept shortcuts inside a text edit.
-	if u.mini && u.profile != nil && edit == "" {
-		if m.W == 0x74 {
-			u.refresh()
-			return true
-		}
-		if keyHeld(0x12) && !keyHeld(0x11) && m.W >= '0' && m.W <= '3' {
-			if m.L&(1<<30) == 0 {
-				role := ""
-				if m.W != '0' {
-					role = roleKeys[m.W-'1']
-				}
-				u.selectMiniRole(role)
-			}
-			return true
-		}
 	}
 	switch m.W {
-	case 'K':
-		if keyHeld(0x11) && u.panel == "archives" {
-			u.focus(u.records.editID())
-			return true
-		}
-		if keyHeld(0x11) && u.panel == "" && u.detail == nil {
-			u.focus("query")
-			return true
-		}
-	case 0x25:
-		if keyHeld(0x12) && u.panel == "" && u.detail == nil && !u.mini {
-			u.restore(-1)
-			return true
-		}
-	case 27:
-		switch {
-		case u.results || edit == "query":
-			u.closeResults()
-			setFocus.Call(u.a.hwnd)
-		case u.panel == "gallery":
-			u.closeGallery()
-		case u.panel == "archives":
-			u.archiveBack()
-		case u.panel == "logs" || u.panel == "about" || u.panel == "privacy":
-			u.openSettings()
-		case u.panel != "":
-			u.closePanels()
-		case u.detail != nil || u.detailBusy:
-			u.closeDetail()
-		case u.drawer:
-			u.drawer = false
-			u.redraw()
-		case u.mini:
-			u.a.hide()
-		default:
-			u.restore(-1)
-		}
-		return true
-	case 9:
+	case 9, 27:
 		u.closeResults()
-		u.moveFocus(edit, keyHeld(16))
-		return true
-	case 13, 32:
-		if m.W == 32 && edit != "" {
-			return false
-		}
-		if edit == "archiveName" || edit == "archiveMatch" {
-			u.searchArchives()
-			return true
-		}
-		if edit == "query" {
-			u.lookup(true)
-			return true
-		}
-		if edit == "role" && u.value("token") == "" {
-			u.focus("token")
-			return true
-		}
-		if edit != "" {
-			u.submitPanel()
-			return true
-		}
-		for _, t := range u.hits {
-			if t.run != nil && t.id == u.tab {
-				t.run()
+		if m.W == 9 {
+			next := map[string]string{"role": "token", "token": "role", "keyMain": "keyMini", "keyMini": "keyMain"}[edit]
+			if next != "" && u.edits[next] != nil {
+				u.focus(next)
 				return true
 			}
 		}
-	case 38, 40:
-		d := 1
-		if m.W == 38 {
-			d = -1
+		setFocus.Call(u.a.hwnd)
+		return true
+	case 13:
+		switch edit {
+		case "archiveName", "archiveMatch":
+			u.searchArchives()
+		case "query":
+			u.lookup(true)
+		case "role":
+			if u.value("token") == "" {
+				u.focus("token")
+			} else {
+				u.submitPanel()
+			}
+		default:
+			u.submitPanel()
 		}
+		return true
+	case 38, 40:
 		if edit == "query" && len(u.candidates) > 0 {
-			if d < 0 && u.selected < 0 {
-				u.selected = 0
+			d := 1
+			if m.W == 38 {
+				d = -1
+				if u.selected < 0 {
+					u.selected = 0
+				}
 			}
 			u.selected = (u.selected + d + len(u.candidates)) % len(u.candidates)
 			u.firstCandidate = max(0, min(u.selected, max(u.firstCandidate, u.selected-u.visibleCandidates()+1)))
 			u.redraw()
-			return true
-		}
-		if edit == "" {
-			u.scrollBy(52*d, false)
-			return true
-		}
-	case 33, 34, 35, 36:
-		if edit == "" {
-			u.scrollBy(map[uintptr]int{33: -320, 34: 320, 35: 1000000, 36: -1000000}[m.W], false)
 			return true
 		}
 	}
@@ -454,7 +328,6 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			u.timer(lookupTimer, 160)
 		}
 		if w>>16 == 0x100 || w>>16 == 0x200 {
-			u.tab = ""
 			u.redraw()
 		}
 	case wmTimer:
@@ -493,8 +366,10 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		u.mx, u.my = -1, -1
 		u.redraw()
 	case 0x20a:
-		u.scrollBy(-int(int16(w>>16))*96/120, true)
+		u.scrollBy(-int(int16(w>>16)) * 96 / 120)
 		return 0, true
+	case 0x203: // CS_DBLCLKS replaces the second WM_LBUTTONDOWN.
+		return u.message(0x201, w, l)
 	case 0x200, 0x201, 0x202:
 		x, y := u.dip(int(int16(l))), u.dip(int(int16(l>>16)))
 		if u.mx < 0 {
@@ -510,7 +385,6 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 			u.redraw()
 		}
 		if msg == 0x201 {
-			u.tab = ""
 			// The suggestion list covers only its own rectangle. Dismiss it
 			// without consuming the click on an unrelated action.
 			if !strings.HasPrefix(t.id, "candidate-") && t.id != "search" && t.id != "scroll-candidates" {

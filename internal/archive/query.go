@@ -10,10 +10,23 @@ import (
 )
 
 func (d *DB) List(query string) ([]Summary, error) {
+	return d.summaries(query, `WHERE instr(lower(player_id),lower(?1))>0 OR instr(lower(name),lower(?1))>0
+   ORDER BY updated DESC,player_id`)
+}
+
+// FindExact bounds the opt-in external lookup to an ID or full BattleTag.
+func (d *DB) FindExact(query string) ([]Summary, error) {
+	if strings.TrimSpace(query) == "" {
+		return []Summary{}, nil
+	}
+	return d.summaries(query, `WHERE player_id=?1 OR name=?1 COLLATE NOCASE
+   ORDER BY updated DESC,player_id LIMIT 5`)
+}
+
+func (d *DB) summaries(query, filter string) ([]Summary, error) {
 	rows, err := d.conn.Query(`SELECT player_id,name,updated,
     (SELECT count(*) FROM matches m WHERE m.player_id=p.player_id)
-   FROM profiles p WHERE instr(lower(player_id),lower(?1))>0 OR instr(lower(name),lower(?1))>0
-   ORDER BY updated DESC,player_id`, strings.TrimSpace(query))
+   FROM profiles p `+filter, strings.TrimSpace(query))
 	if err != nil {
 		return nil, err
 	}

@@ -192,7 +192,7 @@ func TestWin32MiniWorkflow(t *testing.T) {
 		if err := nativeWait(a, "main window", func(u *nativeUI) bool { return !u.mini && u.mode == "sport" && u.page == 1 }); err != nil {
 			return err
 		}
-		if err := pressKey(a, 35); err != nil { // End
+		if err := wheelToEnd(a); err != nil {
 			return err
 		}
 		if err := click("next"); err != nil {

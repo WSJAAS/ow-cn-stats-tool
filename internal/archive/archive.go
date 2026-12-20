@@ -7,7 +7,9 @@ package archive
 import (
 	"database/sql"
 	"errors"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -90,27 +92,46 @@ func Open(path string) (*DB, error) {
 			return nil, err
 		}
 	}
-	conn, err := sql.Open("sqlite", path+"?_busy_timeout=3000&_foreign_keys=on&_pragma=secure_delete(ON)")
+	return openDB(path+"?_busy_timeout=3000&_foreign_keys=on&_pragma=secure_delete(ON)", true)
+}
+
+// OpenReadOnly permits queries against an existing archive while the desktop
+// may be writing. Keep SQLite's normal locking and skip schema initialization.
+func OpenReadOnly(path string) (*DB, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("无效的档案文件")
+	}
+	// SQLite honors mode=ro only for file: URIs. Escape literal # and %.
+	uri := url.URL{Scheme: "file", OmitHost: true, Path: filepath.ToSlash(path), RawQuery: "mode=ro&_query_only=1&_busy_timeout=3000"}
+	return openDB(uri.String(), false)
+}
+
+func openDB(dsn string, initialize bool) (*DB, error) {
+	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	conn.SetMaxOpenConns(1)
 	d := &DB{conn}
-	if err := d.transaction(initSchema); err != nil {
+	if err := d.transaction(func(tx *sql.Tx) error { return checkSchema(tx, initialize) }); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	return d, nil
 }
 
-func initSchema(tx *sql.Tx) error {
+func checkSchema(tx *sql.Tx, initialize bool) error {
 	var app, version, objects int
 	err := tx.QueryRow(`SELECT application_id,user_version,(SELECT count(*) FROM sqlite_schema)
  FROM pragma_application_id,pragma_user_version`).Scan(&app, &version, &objects)
 	if err != nil {
 		return err
 	}
-	if app == 0 && version == 0 && objects == 0 {
+	if initialize && app == 0 && version == 0 && objects == 0 {
 		_, err = tx.Exec(schema)
 		return err
 	}

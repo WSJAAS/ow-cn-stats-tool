@@ -212,7 +212,7 @@ func (u *nativeUI) closePanels() {
 	}
 	u.cancelPanel()
 	u.closeResults()
-	u.panel, u.tab, u.focusNext = "", "", ""
+	u.panel, u.focusNext = "", ""
 	u.drawer = false
 	u.scrollPanel = 0
 	u.redraw()

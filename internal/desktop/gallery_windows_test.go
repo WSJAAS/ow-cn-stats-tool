@@ -66,7 +66,7 @@ func TestWin32Gallery(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		if err := pressKey(a, 27); err != nil {
+		if err := click("galleryClose"); err != nil {
 			return err
 		}
 		if err := nativeWait(a, "return to about", func(u *nativeUI) bool { return u.panel == "about" }); err != nil {

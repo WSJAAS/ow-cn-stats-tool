@@ -20,13 +20,34 @@ func Directory() (string, error) {
 	return ResolveDirectory(exe, os.Getenv("LOCALAPPDATA"))
 }
 
+// ReadOnlyDirectory locates a sibling desktop installation without creating
+// directories or performing a write probe. Missing settings grant no access.
+func ReadOnlyDirectory() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return readOnlyDirectory(exe, os.Getenv("LOCALAPPDATA")), nil
+}
+
+func readOnlyDirectory(exe, home string) string {
+	base := filepath.Dir(exe)
+	if !portable(base) && home != "" {
+		return filepath.Join(home, Product)
+	}
+	return filepath.Join(base, "data")
+}
+
+func portable(base string) bool {
+	flag, err := os.Stat(filepath.Join(base, "portable.flag"))
+	return err == nil && flag.Mode().IsRegular() && flag.Size() == 0
+}
+
 // ResolveDirectory checks a real write before opening SQLite and WebView2.
 // A directory can exist but be read-only for a newly launched desktop process.
 func ResolveDirectory(exe, home string) (string, error) {
 	base := filepath.Dir(exe)
-	flag, err := os.Stat(filepath.Join(base, "portable.flag"))
-	portable := err == nil && flag.Mode().IsRegular() && flag.Size() == 0
-	if !portable && home != "" {
+	if !portable(base) && home != "" {
 		root := filepath.Join(home, Product)
 		if probeDirectory(root) == nil {
 			return root, nil
@@ -64,6 +85,7 @@ type Settings struct {
 	ExitOnClose    bool   `json:"exitOnClose"`
 	Collapsed      bool   `json:"collapsed"`
 	DisableArchive bool   `json:"disableArchive,omitempty"`
+	AllowAI        bool   `json:"allowAI,omitempty"`
 	ReduceMotion   bool   `json:"reduceMotion,omitempty"`
 }
 
@@ -78,6 +100,7 @@ func Load(file string) Settings {
 	// undo an opt-out. Only a missing field gets the legacy default.
 	var privacy *struct {
 		DisableArchive json.RawMessage `json:"disableArchive"`
+		AllowAI        json.RawMessage `json:"allowAI"`
 	}
 	if e != nil || json.Unmarshal(b, &privacy) != nil || privacy == nil {
 		fallback.DisableArchive = true
@@ -95,6 +118,9 @@ func Load(file string) Settings {
 	if json.Unmarshal(b, &p) != nil || p.Check() != nil {
 		return fallback
 	}
+	// A null value does not reset a previously decoded bool. Require the
+	// effective value to be an explicit opt-in.
+	p.AllowAI = string(privacy.AllowAI) == "true"
 	if p.Scale == "" {
 		p.Scale = "auto"
 	}

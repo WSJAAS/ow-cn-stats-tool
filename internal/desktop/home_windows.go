@@ -73,7 +73,7 @@ func (u *nativeUI) layout(w, h int) {
 			u.scroll = u.maxScroll
 			u.redraw()
 		}
-		u.scrollbar(w-7, bodyTop+2, h-bodyTop-4, total, u.scroll)
+		u.scrollbar(w-11, bodyTop+2, h-bodyTop-4, total, u.scroll)
 		if rail > 0 {
 			u.drawRail(rail, top, h-top)
 		}
@@ -88,6 +88,7 @@ func (u *nativeUI) layout(w, h int) {
 		}
 		u.box(0, 0, w, top, 0, u.c.surface)
 		u.box(0, top-1, w, 1, 0, u.c.edge)
+		u.hit("windowDrag", "", 0, 0, w, top-1, nil)
 		brand := 18
 		if hasLibrary {
 			brand = 53
@@ -101,9 +102,21 @@ func (u *nativeUI) layout(w, h int) {
 			})
 		}
 		u.logo(brand, 13, 32)
-		u.text(brand+40, 0, 92, top, -18, u.c.ink, productTitle)
+		// The system theme label needs extra room after rounding a 13 DIP
+		// font to 20 physical pixels at 150% display scaling.
+		actionW, themeW := 56, 66
 		start := max(brand+132, rail+pad)
-		end := min(w-318, start+630)
+		theme := map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[u.a.prefs.Theme]
+		if w < 870 {
+			actionW, themeW, start = 46, 46, brand+46
+			if u.a.prefs.Theme == "system" {
+				theme = "系统"
+			}
+		} else {
+			u.text(brand+40, 0, 92, top, -18, u.c.ink, productTitle)
+		}
+		actions := w - windowActionsWidth - 12 - 4*actionW - themeW - 40
+		end := min(actions-10, start+630)
 		hint := "战网名#编号"
 		if end-start > 302 {
 			hint = "战网名#编号，或本地昵称、备注"
@@ -120,7 +133,7 @@ func (u *nativeUI) layout(w, h int) {
 			if active {
 				style = "active"
 			}
-			u.button(id, label, w-310+i*60, 12, 60, 34, style, fn)
+			u.button(id, label, actions+i*actionW, 12, actionW, 34, style, fn)
 		}
 		button(0, "archives", "档案", false, u.openArchives)
 		button(1, "mini", "小窗", false, func() { u.a.show(true) })
@@ -129,8 +142,10 @@ func (u *nativeUI) layout(w, h int) {
 			pin = "已置顶"
 		}
 		button(2, "pin", pin, u.a.pin, func() { u.a.pin = !u.a.pin; u.a.applyTop(); u.redraw() })
-		button(3, "theme", map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[u.a.prefs.Theme], false, u.cycleTheme)
-		button(4, "settings", "设置", false, u.openSettings)
+		themeX := actions + 3*actionW
+		u.button("theme", theme, themeX, 12, themeW, 34, "plain", u.cycleTheme)
+		u.button("ai", "AI", themeX+themeW, 12, 40, 34, "plain", u.openAI)
+		u.button("settings", "设置", themeX+themeW+40, 12, actionW, 34, "plain", u.openSettings)
 		if u.profileBusy || u.listBusy || u.detailBusy {
 			u.box(0, top-2, w, 2, 0, u.c.accent)
 		}
@@ -308,26 +323,30 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 	}
 	u.text(x+58, y+26, w-406, 21, 13, u.c.muted, strings.Join(meta, "  ·  "))
 	u.hit("profileName", p.Name+"\n"+strings.Join(meta, "  ·  "), x+58, y, w-406, 48, nil)
-	fav, style := "☆ 收藏", "soft"
-	if p.Favorite {
-		fav, style = "★ 已收藏", "active"
+	if u.previewing {
+		u.right(x+w-338, y+7, 338, 32, 13, u.c.muted, "本机记录")
+	} else {
+		fav, style := "☆ 收藏", "soft"
+		if p.Favorite {
+			fav, style = "★ 已收藏", "active"
+		}
+		label := "存入档案"
+		var save func()
+		if u.savingArchive {
+			label = "保存中…"
+		} else if !u.listBusy && !u.profileBusy {
+			save = u.saveCurrentArchive
+		}
+		u.button("saveArchive", label, x+w-342, y+7, 80, 32, "active", save)
+		u.button("favorite", fav, x+w-256, y+7, 78, 32, style, u.favorite)
+		u.button("note", "备注", x+w-172, y+7, 52, 32, "soft", u.openNote)
+		u.button("copy", "复制", x+w-114, y+7, 52, 32, "soft", u.copySummary)
+		refreshLabel := "刷新"
+		if u.profileBusy {
+			refreshLabel = "读取中"
+		}
+		u.button("refresh", refreshLabel, x+w-56, y+7, 56, 32, "active", u.refresh)
 	}
-	label := "存入档案"
-	var save func()
-	if u.savingArchive {
-		label = "保存中…"
-	} else if !u.listBusy && !u.profileBusy {
-		save = u.saveCurrentArchive
-	}
-	u.button("saveArchive", label, x+w-342, y+7, 80, 32, "active", save)
-	u.button("favorite", fav, x+w-256, y+7, 78, 32, style, u.favorite)
-	u.button("note", "备注", x+w-172, y+7, 52, 32, "soft", u.openNote)
-	u.button("copy", "复制", x+w-114, y+7, 52, 32, "soft", u.copySummary)
-	refreshLabel := "刷新"
-	if u.profileBusy {
-		refreshLabel = "读取中"
-	}
-	u.button("refresh", refreshLabel, x+w-56, y+7, 56, 32, "active", u.refresh)
 	y += 58
 	if profile.Warning != "" {
 		u.text(x, y, w, 30, 13, u.c.bad, profile.Warning)

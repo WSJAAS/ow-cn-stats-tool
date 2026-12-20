@@ -200,6 +200,7 @@ func archiveUpdated(at int64) string {
 	return time.UnixMilli(at).Format("2006/01/02 15:04")
 }
 func (u *nativeUI) drawArchives(w, h int) {
+	u.hit("windowDrag", "", 0, 0, w, 60, nil)
 	v := &u.records
 	width := min(1080, w-32)
 	x := (w - width) / 2
@@ -208,7 +209,8 @@ func (u *nativeUI) drawArchives(w, h int) {
 		return
 	}
 	u.box(0, 0, w, 64, 0, u.c.surface)
-	u.button("panelClose", "关闭", x+width-64, 15, 64, 34, "soft", u.closePanels)
+	right := headingRight(w, x+width, 15)
+	u.button("panelClose", "返回", right-64, 15, 64, 34, "soft", u.closePanels)
 	if v.id == "" {
 		left := x
 		if v.fromPrivacy != nil {
@@ -216,7 +218,7 @@ func (u *nativeUI) drawArchives(w, h int) {
 			left += 78
 		}
 		u.text(left, 0, 150, 64, -20, u.c.ink, "个人档案")
-		u.text(left+100, 0, width-(left-x)-190, 64, 13, u.c.muted, "本机保存  ·  可离线查看")
+		u.text(left+100, 0, right-left-190, 64, 13, u.c.muted, "本机保存  ·  可离线查看")
 		u.edit("archiveName", v.name, "战网名、昵称或玩家 ID", x, 77, width-156, 34, false)
 		u.button("archiveSearch", "查询", x+width-148, 77, 70, 34, "primary", u.searchArchives)
 		u.button("archiveReset", "全部", x+width-70, 77, 70, 34, "soft", func() { u.setValue("archiveName", ""); u.searchArchives() })
@@ -229,10 +231,10 @@ func (u *nativeUI) drawArchives(w, h int) {
 		u.archiveNotice(x, 78, width, 100)
 		return
 	}
-	u.text(x+110, 5, width-302, 30, -18, u.c.ink, card.Player.Name)
-	u.text(x+110, 32, width-302, 24, 12, u.c.muted, "ID "+v.id+"   ·   更新于 "+archiveUpdated(v.data.Updated))
+	u.text(x+110, 5, right-x-302, 30, -18, u.c.ink, card.Player.Name)
+	u.text(x+110, 32, right-x-302, 24, 12, u.c.muted, "ID "+v.id+"   ·   更新于 "+archiveUpdated(v.data.Updated))
 	if !u.panelBusy {
-		u.button("archiveDelete", "删除档案", x+width-164, 15, 90, 34, "danger", func() {
+		u.button("archiveDelete", "删除档案", right-164, 15, 90, 34, "danger", func() {
 			u.timer(archiveTimer, 0)
 			v.confirming = true
 			u.redraw()

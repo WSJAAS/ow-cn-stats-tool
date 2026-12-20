@@ -359,7 +359,7 @@ func (u *nativeUI) drawMatches(x, y, w int) int {
 	if len(indices) > 0 {
 		body = 30 + len(indices)*rowH
 	}
-	paging := len(u.rows) > 0 || u.page > 1
+	paging := !u.previewing && (len(u.rows) > 0 || u.page > 1)
 	if paging {
 		footer = 46
 	}
@@ -374,7 +374,12 @@ func (u *nativeUI) drawMatches(x, y, w int) int {
 	}
 	u.text(x+14, head, w-424, 44, -16, u.c.ink, title)
 	status := ""
-	if u.listBusy {
+	if u.previewing {
+		status = "本机记录"
+		if u.profileBusy || u.listBusy {
+			status += " · 更新中"
+		}
+	} else if u.listBusy {
 		status = fmt.Sprintf("正在读取%s第 %d 页…", modeLabel(u.targetMode()), u.targetList().page)
 	} else if u.result != "" || u.hero != "" {
 		status = fmt.Sprintf("已筛选 %d / %d 场", len(indices), len(u.rows))
@@ -396,7 +401,7 @@ func (u *nativeUI) drawMatches(x, y, w int) int {
 			style = "active"
 		}
 		u.button("mode-"+mode, modeLabel(mode), x+w-136+i*62, head+7, 58, 30, style, func() {
-			if u.targetMode() != mode {
+			if u.profile != nil && u.targetMode() != mode {
 				u.loadMatches(mode, 1, false)
 			}
 		})
@@ -473,7 +478,7 @@ func (u *nativeUI) drawMatchSummary(x, y, w int) {
 		label += " · 综合 KDA " + s.kda
 	}
 	room := w
-	if len(rows) > 1 {
+	if len(rows) > 1 && !u.previewing {
 		right := x + w
 		filterY := y
 
@@ -558,7 +563,7 @@ func (u *nativeUI) drawMatchRow(x, y, w, h, index int, cols [7]int) {
 		hint += "\n暂时无法读取这场数据，可点玩家名旁的刷新按钮重试"
 	}
 	var open func()
-	if row.ID != "" && !u.listBusy {
+	if row.ID != "" && !u.listBusy && !u.previewing {
 		open = func() { u.showDetail(index) }
 	}
 	hot := u.hit("detail-"+strconv.Itoa(index), hint, x+8, y, w-16, h, open)
@@ -566,10 +571,10 @@ func (u *nativeUI) drawMatchRow(x, y, w, h, index int, cols [7]int) {
 	left := x + 12
 	u.drawRole(row.RoleType, left+1, y+(h-28)/2, 28)
 	mapW := cols[0] - 44
-	if len(row.party) > 0 {
+	if count := max(len(row.party), row.partyCount); count > 0 {
 		mapW -= 56
 		u.box(left+40+mapW, y+7, 52, 20, 6, u.c.goodBg)
-		u.center(left+40+mapW, y+7, 52, 20, -12, u.c.good, fmt.Sprintf("开黑 +%d", len(row.party)))
+		u.center(left+40+mapW, y+7, 52, 20, -12, u.c.good, fmt.Sprintf("开黑 +%d", count))
 	}
 	u.text(left+36, y+5, mapW, 24, -14, u.c.ink, dash(row.Map))
 	u.text(left+36, y+25, cols[0]-40, 20, 12, u.c.muted, when)
@@ -583,14 +588,14 @@ func (u *nativeUI) drawMatchRow(x, y, w, h, index int, cols [7]int) {
 	}
 	left += cols[2]
 	hits := fmtInt(row.FinalHit)
-	if row.pending && hits == "—" {
-		hits = "…"
-	}
 	for i, val := range []string{hits, fmtInt(row.Damage), fmtInt(row.Heal), fmtInt(row.Resist)} {
 		u.right(left, y, cols[i+3], h, 14, u.c.ink, val)
 		left += cols[i+3]
 	}
-	mark := "›"
+	mark := ""
+	if open != nil {
+		mark = "›"
+	}
 	if u.detailBusy && u.detailIndex == index {
 		mark = "…"
 	}
@@ -621,19 +626,21 @@ func (u *nativeUI) drawScore(w, h int) {
 	a := analyzeScore(d, u.profile.Player.ID)
 	x, bodyW := 16, w-32
 	head := 56
+	u.hit("windowDrag", "", 0, 0, w, head, nil)
 	u.outcomeRow(0, 0, w, head-4, d.Result, false)
 
 	title := d.Map
 	if title == "" {
 		title = "单局明细"
 	}
-	u.text(x, 0, bodyW-200, head, -19, u.c.ink, title+"　"+matchScore(d.Match)+"　·　"+modeLabel(u.mode))
+	headerW := bodyW - windowActionsWidth
+	u.text(x, 0, headerW-200, head, -19, u.c.ink, title+"　"+matchScore(d.Match)+"　·　"+modeLabel(u.mode))
 	status := matchDuration(d.Duration)
 	if u.chainBusy {
 		status = "正在读取玩家…"
 	}
-	u.right(x+bodyW-200, 0, 118, head, 13, u.c.muted, status)
-	u.button("scoreClose", "关闭", x+bodyW-66, 12, 66, 32, "soft", u.closeDetail)
+	u.right(x+headerW-200, 0, 118, head, 13, u.c.muted, status)
+	u.button("scoreClose", "返回", x+headerW-66, 12, 66, 32, "soft", u.closeDetail)
 	if u.chainFailed && u.reportError != "" {
 		u.box(x, head, bodyW, 40, 8, u.c.badBg)
 		u.text(x+12, head, bodyW-96, 40, 13, u.c.bad, u.reportError)
@@ -674,7 +681,7 @@ func (u *nativeUI) drawScore(w, h int) {
 	}
 	u.text(x, y, bodyW, 28, 13, u.c.muted, help)
 	done()
-	u.scrollbar(w-8, head, height, total, u.scoreScroll)
+	u.scrollbar(w-11, head, height, total, u.scoreScroll)
 }
 
 func (u *nativeUI) drawCompare(x, y, w int, title string, items []scoreComparison) {

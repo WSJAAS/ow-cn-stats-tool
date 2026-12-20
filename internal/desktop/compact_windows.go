@@ -28,15 +28,18 @@ var scanMessages = map[string]string{
 func (u *nativeUI) drawScan(w, h int) {
 	width, height := min(w-28, 940), min(h-28, 780)
 	x, y := (w-width)/2, (h-height)/2
+	u.hit("windowDrag", "", 0, 0, w, 56, nil)
+	u.hit("windowDrag", "", x, y, width, 56, nil)
 	u.box(x, y, width, height, 12, u.c.surface)
+	right := headingRight(w, x+width, y+12)
 	title := "网易大神扫码登录"
 	if u.loginTarget != nil {
 		title = "登录后查询 " + u.loginTarget.Name
 	}
-	u.text(x+18, y, width-355, 56, -17, u.c.ink, title)
-	u.right(x+width-348, y, 134, 56, 14, u.c.muted, "ds.163.com")
-	u.button("manual", "手动凭据", x+width-188, y+12, 96, 32, "link", u.openManual)
-	u.button("scanClose", "关闭", x+width-80, y+12, 66, 32, "soft", u.closePanels)
+	u.text(x+18, y, right-x-355, 56, -17, u.c.ink, title)
+	u.right(right-348, y, 134, 56, 14, u.c.muted, "ds.163.com")
+	u.button("manual", "手动凭据", right-188, y+12, 96, 32, "link", u.openManual)
+	u.button("scanClose", "返回", right-80, y+12, 66, 32, "soft", u.closePanels)
 	y += height - 46
 	message := scanMessages[u.scanStage]
 	if u.notice != "" {

@@ -75,11 +75,23 @@ func protect(data []byte, encrypt bool) ([]byte, error) {
 	defer clear(buf)
 	return append([]byte(nil), buf...), nil
 }
+
+// The verified owner belongs to the encrypted vault entry only. Parse must
+// never accept it from pasted JSON or a sign-in response.
+type savedCredential struct {
+	Credential
+	OwnerID string `json:"verified_owner,omitempty"`
+}
+
 func Save(path string, c Credential) error {
+	return SaveWithOwner(path, c, "")
+}
+
+func SaveWithOwner(path string, c Credential, ownerID string) error {
 	if _, e := Parse(c.Role, c.Token); e != nil {
 		return e
 	}
-	raw, err := json.Marshal(c)
+	raw, err := json.Marshal(savedCredential{c, ownerID})
 	if err != nil {
 		return err
 	}
@@ -91,16 +103,28 @@ func Save(path string, c Credential) error {
 	return localfile.Write(path, packed)
 }
 func Load(path string) (Credential, error) {
+	c, _, err := LoadWithOwner(path)
+	return c, err
+}
+
+func LoadWithOwner(path string) (Credential, string, error) {
 	packed, e := os.ReadFile(path)
 	if e != nil {
-		return Credential{}, e
+		return Credential{}, "", e
 	}
 	raw, e := protect(packed, false)
 	if e != nil {
-		return Credential{}, e
+		return Credential{}, "", e
 	}
 	defer clear(raw)
-	return Parse("", string(raw))
+	var entry savedCredential
+	if json.Unmarshal(raw, &entry) != nil || len(entry.Name) > 256 {
+		return Credential{}, "", invalid
+	}
+	if _, e = Parse(entry.Role, entry.Token); e != nil {
+		return Credential{}, "", e
+	}
+	return entry.Credential, entry.OwnerID, nil
 }
 func Clear(path string) error {
 	err := os.Remove(path)

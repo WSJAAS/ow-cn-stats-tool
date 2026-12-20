@@ -46,10 +46,9 @@ var (
 const (
 	className    = "OWCN.Stats.Window.1"
 	productTitle = "飞天小鱿"
-	// Popup, clipping, system menu and standard resize/minimize/maximize,
-	// without WS_CAPTION. The WebView occupies the entire window.
+	// Keep native resizing, the system menu and window commands. The app
+	// draws the toolbar over the entire client area without WS_CAPTION.
 	styleFrameless      = 0x820F0000
-	styleMain           = 0x02CF0000 // WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
 	styleMini           = 0x82000000
 	exMini              = 0x00080088
 	dwmUseDarkMode      = 20
@@ -181,7 +180,8 @@ func (a *App) registerClass() bool {
 	a.instance = first(kernel.NewProc("GetModuleHandleW").Call(0))
 	a.icon = newIcon(a.instance, 32)
 	cursor := first(user.NewProc("LoadCursorW").Call(0, 32512))
-	wc := windowClass{Proc: nativeCallback, Instance: a.instance, Icon: a.icon, SmallIcon: newIcon(a.instance, 16), Cursor: cursor, Class: wide(a.class)}
+	// Receive WM_NCLBUTTONDBLCLK on the integrated drag surface.
+	wc := windowClass{Style: 0x0008, Proc: nativeCallback, Instance: a.instance, Icon: a.icon, SmallIcon: newIcon(a.instance, 16), Cursor: cursor, Class: wide(a.class)}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	return first(user.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&wc)))) != 0
 }
@@ -206,7 +206,7 @@ func (a *App) background(dark bool) {
 	a.applyFrame()
 }
 
-// Apply native Windows 11 GPU rounded corners and theme-matched border color.
+// Keep the mini window's outline, but let the main toolbar reach the edge.
 // On Windows 10 these attributes are safely ignored without jagged regions.
 func (a *App) applyFrame() {
 	if a.hwnd == 0 {
@@ -219,30 +219,21 @@ func (a *App) applyFrame() {
 	}
 	setAttr.Call(a.hwnd, dwmUseDarkMode, uintptr(unsafe.Pointer(&darkVal)), 4)
 	corner := uint32(dwmCornerRound)
-	border := uint32(0xefe4dc) // --edge light (#dce4ef)
-	if a.dark {
-		border = 0x523b2b // --edge dark (#2b3b52)
-	}
-	if !a.mini && a.maximized {
+	border := uint32(dwmColorNone)
+	if a.mini {
+		border = 0xefe4dc // --edge light (#dce4ef)
+		if a.dark {
+			border = 0x523b2b // --edge dark (#2b3b52)
+		}
+	} else if a.maximized {
 		corner = dwmCornerDoNotRound
-		border = dwmColorNone
 	}
 	setAttr.Call(a.hwnd, dwmCornerPreference, uintptr(unsafe.Pointer(&corner)), 4)
 	setAttr.Call(a.hwnd, dwmBorderColor, uintptr(unsafe.Pointer(&border)), 4)
 }
 
-func (a *App) frameless() bool {
-	_, native := a.main.(*nativeUI)
-	return a.mini || !native
-}
-func (a *App) mainStyle() uintptr {
-	if a.frameless() {
-		return styleFrameless
-	}
-	return styleMain
-}
 func (a *App) create(title string, r Rect) uintptr {
-	h := first(user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(a.class))), uintptr(unsafe.Pointer(wide(title))), a.mainStyle(),
+	h := first(user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(a.class))), uintptr(unsafe.Pointer(wide(title))), styleFrameless,
 		uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0, 0, a.instance, 0))
 	if h != 0 {
 		a.hwnd = h
@@ -255,7 +246,7 @@ func alert(message string) {
 }
 func (a *App) applyStyle() {
 	h := a.hwnd
-	style, ex := a.mainStyle(), uintptr(0)
+	style, ex := uintptr(styleFrameless), uintptr(0)
 	if a.mini {
 		style = styleMini
 		ex = exMini

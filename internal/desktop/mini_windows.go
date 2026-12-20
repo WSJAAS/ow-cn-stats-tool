@@ -77,8 +77,12 @@ func (u *nativeUI) drawMiniPlayer(w, h int, f miniFrame) int {
 	if p.Favorite {
 		star = "★"
 	}
-	u.button("favorite", star, w-187, center-13, 26, 26, "plain", u.favorite)
-	u.button("refresh", "刷新", w-160, center-13, 40, 26, "plain", u.refresh)
+	if !u.previewing {
+		u.button("favorite", star, w-187, center-13, 26, 26, "plain", u.favorite)
+		u.button("refresh", "刷新", w-160, center-13, 40, 26, "plain", u.refresh)
+	} else {
+		u.text(w-185, center-13, 65, 26, 12, u.c.muted, "本机记录")
+	}
 	// An opaque track with one moving thumb makes both modes discoverable.
 	x, y := w-114, center-14
 	u.box(x, y, 106, 28, 8, u.c.surface)
@@ -151,7 +155,7 @@ func (u *nativeUI) drawMiniRoles(w, y, h int, f miniFrame) {
 		if selected {
 			action = "恢复全部位置"
 		}
-		hint += fmt.Sprintf("\n点击或按 Alt+%d %s", i+1, action)
+		hint += "\n点击" + action
 		hot := u.hit("miniRole-"+key, hint, x, y, width, h, func() { u.selectMiniRole(key) })
 		amount := f.highlight[i]
 		if hot && !selected {
@@ -182,7 +186,7 @@ func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame)
 		label = fmt.Sprintf("近 %d 场", len(rows))
 	}
 	if u.miniRole != "" {
-		u.hit("miniAll", "清除位置筛选 · Alt+0", 8, y, 93, head, func() { u.selectMiniRole("") })
+		u.hit("miniAll", "清除位置筛选", 8, y, 93, head, func() { u.selectMiniRole("") })
 		label += " ×"
 	}
 	if busy {
@@ -200,7 +204,7 @@ func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame)
 	rowH := h / miniMatchCount
 	u.box(8, y, w-16, h, 8, u.c.surface)
 	for i, m := range rows {
-		u.drawMiniRow(w, y+i*rowH, rowH, m, f.reveal, busy)
+		u.drawMiniRow(w, y+i*rowH, rowH, m, f.reveal, busy || u.previewing)
 	}
 	if len(rows) == miniMatchCount {
 		return
@@ -315,7 +319,7 @@ func (u *nativeUI) drawMiniTools(w, h int) {
 		if u.signedIn {
 			own = func() { u.loadPlayer(api.Input{Self: true}, false, false) }
 		}
-		if u.profile != nil && !u.listBusy && !u.profileBusy && !u.miniSearching && len(u.miniMatches()) > 0 {
+		if u.profile != nil && !u.previewing && !u.listBusy && !u.profileBusy && !u.miniSearching && len(u.miniMatches()) > 0 {
 			copyRecent = func() {
 				if text := u.miniSummary(); text != "" && u.copyText(text) {
 					u.toast("已复制近期战绩")

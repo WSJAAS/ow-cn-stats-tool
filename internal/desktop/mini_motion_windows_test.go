@@ -35,6 +35,19 @@ func TestMiniMotionRetargetAndSettle(t *testing.T) {
 	}
 }
 
+func TestMiniDataAppearsImmediately(t *testing.T) {
+	var m miniMotion
+	t0 := time.Unix(20, 0)
+	scene := miniScene{player: "one", mode: "sport"}
+	for i := 0; i < 3; i++ {
+		scene.matches[i] = "new"
+		f, _ := m.frame(t0.Add(time.Duration(i)*time.Second), scene, true)
+		if f.reveal != 1 {
+			t.Fatal("data arrival faded available text")
+		}
+	}
+}
+
 func TestMiniSummaryModeAndRole(t *testing.T) {
 	u := nativeUI{}
 	profile := reportProfile("p")

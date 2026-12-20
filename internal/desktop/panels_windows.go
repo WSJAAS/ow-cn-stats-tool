@@ -205,6 +205,8 @@ func (u *nativeUI) drawPanel(w, h int) {
 	var title string
 	var width, height int
 	switch u.panel {
+	case "ai":
+		title, width, height = "AI 战绩助手", 720, 460
 	case "settings":
 		title, width, height = "账号与设置", 720, 494
 	case "privacy":
@@ -230,13 +232,18 @@ func (u *nativeUI) drawPanel(w, h int) {
 	// dismiss the panel, including when a drag starts on the backdrop.
 	u.hit("panelBackdrop", "", 0, 0, w, h, u.closePanels)
 	u.hit("panelSurface", "", x, y, width, height, nil)
+	u.hit("windowDrag", "", 0, 0, w, 56, nil)
+	u.hit("windowDrag", "", x, y, width, 54, nil)
 	u.box(x, y, width, height, 14, u.c.surface)
 	x, y, width, height = x+20, y+12, width-40, height-28
-	u.text(x, y, width-80, 32, -20, u.c.ink, title)
-	u.button("panelClose", "关闭", x+width-64, y, 64, 32, "soft", u.closePanels)
+	right := headingRight(w, x+width, y)
+	u.text(x, y, right-x-80, 32, -20, u.c.ink, title)
+	u.button("panelClose", "返回", right-64, y, 64, 32, "soft", u.closePanels)
 	u.box(x, y+42, width, 1, 0, u.c.edge)
 	y, height = y+52, height-52
 	switch u.panel {
+	case "ai":
+		u.drawAI(x, y, width, height)
 	case "settings":
 		u.drawSettings(x, y, width, height)
 	case "privacy":
@@ -407,6 +414,7 @@ func (u *nativeUI) resetSettings() {
 	}
 	u.draft = config.Default()
 	u.draft.DisableArchive = u.a.prefs.DisableArchive
+	u.draft.AllowAI = u.a.prefs.AllowAI
 	u.setValue("keyMain", "")
 	u.setValue("keyMini", "")
 	u.panelFeedback("已恢复默认值，保存后生效", false)

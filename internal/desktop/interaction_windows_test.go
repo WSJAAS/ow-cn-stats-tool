@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path"
@@ -24,6 +23,43 @@ func pressKey(a *App, key uintptr) error {
 			return errors.New("PostMessage failed")
 		}
 		return nil
+	})
+}
+
+func wheelToEnd(a *App) error {
+	return onUI(a, func() error {
+		sendMessage.Call(a.hwnd, 0x20a, uintptr(uint32(65536-120*30)<<16), 0)
+		return nil
+	})
+}
+
+func TestWin32BodyIgnoresKeys(t *testing.T) {
+	nativeRun(t, nil, mockReports{}, func(a *App) error {
+		if err := nativeWait(a, "query editor", func(u *nativeUI) bool { return u.edits["query"] != nil }); err != nil {
+			return err
+		}
+		return onUI(a, func() error {
+			u := a.main.(*nativeUI)
+			setFocus.Call(a.hwnd)
+			for _, key := range []uintptr{9, 13, 27, 32, 33, 34, 35, 36, 38, 40, 0x74, 'K', '1'} {
+				for _, msg := range []uint32{0x100, 0x104} {
+					if u.key(&winMessage{Hwnd: a.hwnd, Msg: msg, W: key}) {
+						return errors.New("non-edit keyboard message intercepted")
+					}
+				}
+			}
+			if u.focused() != "" || u.panel != "" || u.scroll != 0 {
+				return errors.New("keyboard changed idle window")
+			}
+			u.focus("query")
+			e := u.edits["query"]
+			e.composing = true
+			defer func() { e.composing = false }()
+			if u.key(&winMessage{Hwnd: e.h, Msg: 0x100, W: 13}) {
+				return errors.New("IME Enter intercepted")
+			}
+			return nil
+		})
 	})
 }
 
@@ -84,8 +120,8 @@ func TestWin32SearchAndSettings(t *testing.T) {
 						return err
 					}
 					return onUI(a, func() error {
-						if ui.results || ui.tab != "search" {
-							return fmt.Errorf("Tab left dropdown open or focused %q", ui.tab)
+						if ui.results || ui.focused() != "" {
+							return errors.New("Tab did not leave the single search editor")
 						}
 						return nil
 					})
@@ -142,15 +178,15 @@ func TestWin32PageRecovery(t *testing.T) {
 		if err := nativeWait(a, "first page", func(u *nativeUI) bool { return len(u.rows) == 9 }); err != nil {
 			return err
 		}
-		if err := onUI(a, func() error { ui.mx = 10; ui.my = 180; return nil }); err != nil {
+		if err := onUI(a, func() error { ui.mx = 360; ui.my = 180; return nil }); err != nil {
 			return err
 		}
-		if err := pressKey(a, 35); err != nil {
+		if err := wheelToEnd(a); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error {
 			if ui.scroll == 0 || ui.scroll != ui.maxScroll {
-				return errors.New("End scrolled the rail instead of matches")
+				return errors.New("wheel did not reach the last match")
 			}
 			return nativeClick(ui, "next")
 		}); err != nil {

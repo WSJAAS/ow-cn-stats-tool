@@ -56,6 +56,51 @@ func (s *Server) ArchiveContext(ctx context.Context) context.Context {
 	return context.WithValue(ctx, archiveGenerationKey{}, s.archives.generation.Load())
 }
 
+// ReportPreviewCurrent also guards an already completed read while it waits
+// in the desktop message queue. Capture ArchiveContext before starting work.
+func (s *Server) ReportPreviewCurrent(ctx context.Context) bool {
+	stamp, ok := ctx.Value(archiveGenerationKey{}).(uint64)
+	return ok && ctx.Err() == nil && stamp == s.archives.generation.Load()
+}
+
+// ReportPreview returns the owner's most recent saved records, never an
+// authoritative online page. Only the initial self request (empty id) may
+// use the ID from a previous session with this exact credential.
+func (s *Server) ReportPreview(ctx context.Context, id, mode string) (archive.Page, bool) {
+	if mode != "sport" && mode != "leisure" || ctx.Err() != nil {
+		return archive.Page{}, false
+	}
+	a := &s.archives
+	stamp := a.stamp(ctx)
+	s.mu.Lock()
+	owner := s.owner
+	if owner == "" && id == "" {
+		owner = s.previewOwner
+	}
+	allowed := s.client != nil && !s.prefs.DisableArchive && owner != "" && owner != "0" && (id == "" || owner == id)
+	s.mu.Unlock()
+	if !allowed || stamp != a.generation.Load() {
+		return archive.Page{}, false
+	}
+
+	// SQLite may be busy. Do not hold the session lock during the read.
+	a.mu.Lock()
+	if a.db == nil || ctx.Err() != nil || stamp != a.generation.Load() {
+		a.mu.Unlock()
+		return archive.Page{}, false
+	}
+	page, err := a.db.Read(owner, mode, "", "", 1)
+	a.mu.Unlock()
+	s.mu.Lock()
+	valid := err == nil && ctx.Err() == nil && stamp == a.generation.Load() &&
+		(s.owner == "" || s.owner == owner)
+	s.mu.Unlock()
+	if !valid {
+		return archive.Page{}, false
+	}
+	return page, true
+}
+
 func (a *archiveState) stamp(ctx context.Context) uint64 {
 	if n, ok := ctx.Value(archiveGenerationKey{}).(uint64); ok {
 		return n
@@ -161,10 +206,10 @@ func (a *archiveState) local(ctx context.Context, route string, p input) (any, e
 
 // Only the authenticated player's own profile can create a record. List
 // pages and row enrichments update existing records and cannot recreate one.
-func (a *archiveState) record(ctx context.Context, stamp uint64, p input, result any) {
+func (a *archiveState) record(ctx context.Context, stamp uint64, p input, result any) bool {
 	// A write error is reported via ArchiveIssue without discarding online data.
 	_, fullWrite := result.(*dashen.Profile)
-	_ = a.write(ctx, stamp, func(db *archive.DB) error {
+	return a.write(ctx, stamp, func(db *archive.DB) error {
 		switch v := result.(type) {
 		case *dashen.Profile:
 			return db.SaveProfile(*v)
@@ -187,5 +232,5 @@ func (a *archiveState) record(ctx context.Context, stamp uint64, p input, result
 			}
 		}
 		return nil
-	}, fullWrite)
+	}, fullWrite) == nil
 }

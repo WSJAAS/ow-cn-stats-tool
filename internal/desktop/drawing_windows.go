@@ -60,14 +60,14 @@ type target struct {
 	run      func()
 }
 type canvas struct {
-	dc               uintptr
-	dpi              int
-	area             region
-	c                palette
-	fonts            map[int]uintptr
-	hits             []target
-	mx, my           int
-	hover, down, tab string
+	dc          uintptr
+	dpi         int
+	area        region
+	c           palette
+	fonts       map[int]uintptr
+	hits        []target
+	mx, my      int
+	hover, down string
 }
 type paintStruct struct {
 	dc              uintptr
@@ -166,7 +166,7 @@ func (c *canvas) hit(id, hint string, x, y, w, h int, fn func()) bool {
 		return false
 	}
 	c.hits = append(c.hits, target{r, id, hint, fn})
-	return c.hover == id || c.tab == id
+	return c.hover == id
 }
 func (c *canvas) at(x, y int) target {
 	for i := len(c.hits) - 1; i >= 0; i-- {
@@ -304,16 +304,9 @@ func (u *nativeUI) paint() {
 		e.used = false
 	}
 	u.box(0, 0, w+2, h+2, 0, u.c.bg)
-	u.layout(w, h)
-	if u.tab != "" {
-		for _, t := range u.hits {
-			if t.id == u.tab && t.run != nil {
-				r := u.rect(t.x-1, t.y-1, t.w+2, t.h+2)
-				setBrushColor.Call(u.dc, uintptr(u.c.accent))
-				user.NewProc("FrameRect").Call(u.dc, uintptr(unsafe.Pointer(&r)), first(stockObject.Call(18)))
-				break
-			}
-		}
+	u.drawWithPreview(w, h)
+	if !u.mini {
+		u.drawWindowButtons(w)
 	}
 	for id, e := range u.edits {
 		if !e.used {

@@ -57,6 +57,11 @@ func New(cred auth.Credential, tr http.RoundTripper, catalog *Catalog) *Client {
 	return &Client{cred: cred, http: newHTTP(tr), catalog: catalog, cache: make(map[string]cacheItem), tokens: make(map[string]string)}
 }
 
+// MatchesCredential checks the current vault without exposing the client's token.
+func (c *Client) MatchesCredential(v auth.Credential) bool {
+	return v.Role == c.cred.Role && v.Token == c.cred.Token
+}
+
 // Bound all calls for a session, including cache bypasses.
 func (c *Client) pace(ctx context.Context) error {
 	for {

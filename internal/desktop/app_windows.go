@@ -239,11 +239,7 @@ func (a *App) command(ctx context.Context, action string, p config.Settings) err
 		case "minimize":
 			procShow.Call(a.hwnd, 6)
 		case "maximize":
-			if a.maximized {
-				procShow.Call(a.hwnd, swRestore)
-			} else if !a.mini {
-				procShow.Call(a.hwnd, 3)
-			}
+			a.toggleMaximize()
 		case "close":
 			procPost.Call(a.hwnd, wmClose, 0, 0)
 		case "pin":
@@ -315,7 +311,7 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 	}
 	isMain := h == a.hwnd
 	// CreateWindowEx sends WM_NCCALCSIZE before it returns the main HWND.
-	if msg == wmNCCalcSize && (isMain || a.hwnd == 0) && a.frameless() {
+	if msg == wmNCCalcSize && (isMain || a.hwnd == 0) {
 		return 0
 	}
 	isLogin := a.login != nil && a.login.hwnd == h
@@ -323,6 +319,11 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 		return first(procDef.Call(h, uintptr(msg), w, l))
 	}
 	if ui, ok := a.main.(*nativeUI); isMain && ok && ui.a != nil && !a.quitting {
+		if !a.mini {
+			if result, handled := ui.frameMessage(msg, w, l); handled {
+				return result
+			}
+		}
 		if result, handled := ui.message(msg, w, l); handled {
 			return result
 		}
@@ -355,7 +356,7 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 			mw, mh := minimum(isMain && a.mini)
 			dpi := dpiOf(h)
 			m.MinTrack = point{scale(mw, dpi), scale(mh, dpi)}
-			if isMain && !a.mini && a.frameless() {
+			if isMain && !a.mini {
 				info := screenInfo(first(user.NewProc("MonitorFromWindow").Call(h, 2)))
 				m.MaxPosition = point{info.Work.Left - info.Screen.Left, info.Work.Top - info.Screen.Top}
 				m.MaxSize = point{info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top}

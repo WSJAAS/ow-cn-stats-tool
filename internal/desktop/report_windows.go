@@ -18,11 +18,13 @@ type reportRow struct {
 	pending, failed bool
 	forceRefresh    bool
 	party           []string
+	partyCount      int
 }
 
 // A player link opens a new page. Back restores the previous page without a
 // network request, including the original row order, filters and scoreboard.
 type reportPage struct {
+	previewing          bool
 	profile             *dashen.Profile
 	mode                string
 	page                int
@@ -41,6 +43,10 @@ type reportPage struct {
 
 type reportState struct {
 	reportPage
+	known                             []knownPage
+	preview                           *reportPreview
+	previewReq                        reportRequest
+	staged                            map[int]dashen.RowStats
 	loading                           matchTarget
 	stack                             []reportPage
 	listBusy, profileBusy, detailBusy bool
@@ -134,6 +140,7 @@ func (u *nativeUI) resetReports() {
 }
 
 func (s *reportState) reset() {
+	s.stopPreview()
 	s.stopMiniSearch()
 	s.playerReq.stop()
 	s.listReq.stop()
@@ -173,6 +180,9 @@ func (u *nativeUI) searchPlayer(p api.Input) {
 }
 
 func (s *reportState) beginPlayer(q playerQuery) {
+	s.stopPreview()
+	s.applyRows()
+	s.rememberPage()
 	s.stopMiniSearch()
 	s.listReq.stop()
 	s.rowReq.stop()
@@ -192,10 +202,16 @@ func (u *nativeUI) requestPlayer(q playerQuery) {
 		return
 	}
 	u.beginPlayer(q)
+	if q.input.Self && u.profile == nil {
+		u.previewFirstPage("", u.mode)
+	}
 	u.redraw()
 	finish := func(data any, err error) {
 		u.profileBusy, u.chainBusy = false, false
 		if err != nil {
+			if !errors.Is(err, dashen.ErrNetwork) && !errors.Is(err, dashen.ErrBusy) {
+				u.stopPreview()
+			}
 			if u.expired(err) {
 				return
 			}
@@ -253,11 +269,16 @@ func (s *reportState) setMatches(mode string, page int, matches []dashen.Match) 
 	if mode != s.mode || page != s.page {
 		s.result, s.hero = "", ""
 	}
-	s.mode, s.page, s.end = mode, page, false
-	s.rows = make([]reportRow, len(matches))
-	for i, m := range matches {
-		s.rows[i] = reportRow{Match: m, pending: m.ID != ""}
+	var previous []reportRow
+	if s.mode == mode {
+		previous = s.rows
 	}
+	if s.preview != nil && s.profile != nil && s.preview.profile.Player.ID == s.profile.Player.ID && s.preview.mode == mode && s.preview.page == page {
+		previous = s.preview.rows
+	}
+	s.mode, s.page, s.end = mode, page, false
+	s.rows = mergeRows(matches, previous)
+	s.staged = nil
 	return true
 }
 
@@ -274,6 +295,8 @@ func (s *reportState) beginList(target matchTarget) bool {
 	s.rowReq.stop()
 	s.dismissScore()
 	s.reportError, s.retry = "", nil
+	s.applyRows()
+	s.rememberPage()
 	s.listBusy, s.loading = true, target
 	return true
 }
@@ -283,6 +306,9 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 		return
 	}
 	start := u.beginList(matchTarget{mode, page})
+	if start {
+		u.previewList(u.loading)
+	}
 	u.redraw()
 	if !start {
 		return
@@ -290,6 +316,9 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 	p := api.Input{ID: u.profile.Player.ID, Mode: mode, Page: page, Refresh: refresh}
 	finish := func(data any, err error) {
 		changed := u.mode != mode || u.page != page
+		if u.preview != nil && !u.previewValid() {
+			u.stopPreview()
+		}
 		u.listBusy = false
 		if err != nil {
 			if u.expired(err) {
@@ -310,6 +339,9 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 			}
 		} else {
 			u.toast("已经是最后一页")
+		}
+		if err == nil || len(u.rows) > 0 || (!errors.Is(err, dashen.ErrNetwork) && !errors.Is(err, dashen.ErrBusy)) {
+			u.stopPreview()
 		}
 		u.redraw()
 		if u.a.mini && err == nil {
@@ -347,7 +379,13 @@ func (s *reportState) finishRow(index int, stats dashen.RowStats, err error) {
 		// detail response satisfies the refresh for this particular match.
 		row.forceRefresh = false
 		delete(s.recentRefresh, row.ID)
-		row.FinalHit, row.party = stats.FinalHit, stats.PartyNames
+		if stats.FinalHit != "" {
+			row.FinalHit = stats.FinalHit
+		}
+		row.party = stats.PartyNames
+		if stats.PartyNames != nil {
+			row.partyCount = len(stats.PartyNames)
+		}
 	} else if errors.Is(err, dashen.ErrBusy) || errors.Is(err, dashen.ErrNetwork) {
 		// Stop the whole pass on throttling or network loss. A user refresh
 		// creates a new set of pending rows.
@@ -359,14 +397,32 @@ func (s *reportState) finishRow(index int, stats dashen.RowStats, err error) {
 	}
 }
 
-// Read only the selected player's stats, sequentially. Opening a full detail
-// is the explicit action that adds a roster to the local index.
+// Commit a whole pass together. A repaint caused by hovering or scrolling
+// must never reveal a partially filled column. Preserve completed reads when
+// a user interrupts a pass to navigate or open the scoreboard.
+func (s *reportState) applyRows() {
+	for i, stats := range s.staged {
+		s.finishRow(i, stats, nil)
+	}
+	s.staged = nil
+}
+
 func (u *nativeUI) fillMatchRows() {
-	if u.a.mini || u.profile == nil || u.listBusy || u.detailBusy || u.rowReq.cancel != nil {
+	if u.a.mini || u.profile == nil || u.profileBusy || u.listBusy || u.detailBusy || u.detail != nil || u.rowReq.cancel != nil {
 		return
 	}
-	index := slices.IndexFunc(u.rows, func(row reportRow) bool { return row.pending })
+	index := -1
+	for i, row := range u.rows {
+		if _, done := u.staged[i]; row.pending && !done {
+			index = i
+			break
+		}
+	}
 	if index < 0 {
+		if len(u.staged) > 0 {
+			u.applyRows()
+			u.redraw()
+		}
 		return
 	}
 	u.rowIndex = index
@@ -375,10 +431,18 @@ func (u *nativeUI) fillMatchRows() {
 		if err != nil && u.expired(err) {
 			return
 		}
-		stats, _ := data.(dashen.RowStats)
-		u.finishRow(index, stats, err)
-		u.redraw()
+		if err != nil {
+			u.applyRows()
+			u.finishRow(index, dashen.RowStats{}, err)
+			u.redraw()
+		} else {
+			if u.staged == nil {
+				u.staged = make(map[int]dashen.RowStats)
+			}
+			u.staged[index], _ = data.(dashen.RowStats)
+		}
 		if u.detailBusy && u.detailIndex == index {
+			u.applyRows()
 			u.readDetail(index)
 		} else {
 			u.fillMatchRows()
@@ -411,6 +475,7 @@ func reportPartyNames(p dashen.Participant, team []dashen.Participant) []string 
 }
 
 func (s *reportState) setDetail(index int, info dashen.Detail) {
+	s.applyRows()
 	s.detail = &info
 	s.sortKey, s.ascending, s.scoreScroll = "", false, 0
 	delete(s.recentRefresh, info.ID)
@@ -499,6 +564,7 @@ func (u *nativeUI) restore(depth int) {
 func (u *nativeUI) syncMini() {
 	if u.a.mini {
 		u.rowReq.stop()
+		u.applyRows()
 		u.dismissScore()
 		u.fillMiniMatches()
 		return

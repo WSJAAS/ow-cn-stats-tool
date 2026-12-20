@@ -114,8 +114,9 @@ func TestWin32Workflow(t *testing.T) {
 			if slices.ContainsFunc(u.hits, func(hit target) bool { return hit.id == "login" }) != supportsScan {
 				return errors.New("login options do not match build variant")
 			}
-			if style&0xcf0000 != 0xcf0000 || a.login != nil {
-				return errors.New("expected normal resizable Win32 frame")
+			// Keep system menu, resizing, minimize and maximize without WS_CAPTION.
+			if style&0xcf0000 != 0x0f0000 || a.login != nil {
+				return fmt.Errorf("expected resizable frameless main window, style=%#x, login=%t", style, a.login != nil)
 			}
 			return nil
 		}); e != nil {

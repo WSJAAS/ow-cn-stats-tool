@@ -29,6 +29,7 @@ type Server struct {
 	client          *dashen.Client
 	name            string
 	owner           string
+	previewOwner    string // Last verified ID from DPAPI. Never grants online access.
 	notice          string
 	attempt         uint64
 	revision        uint64
@@ -57,17 +58,34 @@ func (s *Server) Event(name string) {
 func New(dir string, db *store.DB, catalog *dashen.Catalog, tr http.RoundTripper, command Command) *Server {
 	s := &Server{dir: dir, db: db, catalog: catalog, tr: tr, command: command, prefs: config.Load(filepath.Join(dir, "settings.json")), Log: diagnostics.Open(dir)}
 	s.Log.Record("startup", "ok", 0, 0, 0)
-	if cred, err := auth.Load(s.path()); err == nil {
+	if cred, owner, err := auth.LoadWithOwner(s.path()); err == nil {
 		s.client = dashen.New(cred, tr, catalog)
 		s.client.Journal = s.Log
 		s.name = cred.Name
+		s.previewOwner = owner
 	} else if !os.IsNotExist(err) {
 		s.Log.Record("session-lost", "failed", 0, 0, 0)
 		s.notice = "无法读取本机保存的凭据，请重新登录"
 	}
 	return s
 }
-func (s *Server) path() string              { return filepath.Join(s.dir, "credential.dat") }
+func (s *Server) path() string { return filepath.Join(s.dir, "credential.dat") }
+
+// Persist only a verified self card that was successfully archived. Use the
+// login/logout lock so a delayed save cannot replace a new account's vault.
+func (s *Server) rememberPreviewOwner(ctx context.Context, stamp uint64, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == "0" || id == s.previewOwner || id != s.owner || s.client == nil ||
+		ctx.Err() != nil || stamp != s.archives.generation.Load() {
+		return
+	}
+	cred, err := auth.Load(s.path())
+	if err == nil && s.client.MatchesCredential(cred) && auth.SaveWithOwner(s.path(), cred, id) == nil {
+		s.previewOwner = id
+	}
+}
+
 func (s *Server) Settings() config.Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.prefs }
 func (s *Server) Session() map[string]any {
 	s.mu.Lock()
@@ -111,7 +129,7 @@ func (s *Server) Login(ctx context.Context, n uint64, c auth.Credential) error {
 	s.revision++
 	s.archives.invalidate()
 	s.client = candidate
-	s.owner = ""
+	s.owner, s.previewOwner = "", ""
 	s.notice = ""
 	s.name = c.Name
 	s.mu.Unlock()
@@ -125,7 +143,7 @@ func (s *Server) logout() error {
 	s.revision++
 	s.archives.invalidate()
 	s.client = nil
-	s.owner = ""
+	s.owner, s.previewOwner = "", ""
 	s.name = ""
 	s.notice = ""
 	if auth.Clear(s.path()) != nil {

@@ -64,7 +64,12 @@ func (m *miniMotion) frame(now time.Time, scene miniScene, enabled bool) (miniFr
 		if m.started.IsZero() {
 			m.from = m.to
 		}
-		m.from.reveal = 0
+		// Network and archive responses replace the text immediately. Only
+		// an explicit mode or role change animates the visible rows.
+		m.from.reveal = 1
+		if !m.started.IsZero() && (m.scene.role != scene.role || m.scene.mode != scene.mode) {
+			m.from.reveal = 0
+		}
 		m.scene, m.started = scene, now
 	}
 	if !enabled {
