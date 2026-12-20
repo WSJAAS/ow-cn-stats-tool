@@ -50,17 +50,13 @@ func (u *nativeUI) drawGallery(w, h int) {
 	width, height := min(794, w-24), min(504, h-24)
 	x, y := (w-width)/2, (h-height)/2
 	u.maxScroll = 0
-	u.hit("panelBackdrop", "", 0, 0, w, h, u.closeGallery)
+	u.hit("panelBackdrop", "", 0, 0, w, h, u.goBack)
 	u.hit("panelSurface", "", x, y, width, height, nil)
 	u.hit("windowDrag", "", 0, 0, w, 56, nil)
 	u.hit("windowDrag", "", x, y, width, 54, nil)
 	u.box(x, y, width, height, 16, u.c.surface)
-	u.text(x+20, y+12, 146, 34, -20, u.c.ink, "段位一览")
-	back := "返回战绩"
-	if u.galleryAbout {
-		back = "返回关于"
-	}
-	u.button("galleryClose", back, headingRight(w, x+width-20, y+12)-96, y+12, 96, 34, "soft", u.closeGallery)
+	u.backButton("galleryClose", x+18, y+12)
+	u.text(x+104, y+12, 146, 32, -20, u.c.ink, "段位一览")
 
 	x, y, width, height = x+18, y+60, width-36, height-78
 	left := width * 40 / 100

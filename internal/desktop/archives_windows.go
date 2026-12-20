@@ -210,31 +210,30 @@ func (u *nativeUI) drawArchives(w, h int) {
 	}
 	u.box(0, 0, w, 64, 0, u.c.surface)
 	right := headingRight(w, x+width, 15)
-	u.button("panelClose", "返回", right-64, 15, 64, 34, "soft", u.closePanels)
+	id := "panelClose"
+	if v.fromPrivacy != nil || v.id != "" {
+		id = "archiveBack"
+	}
+	u.backButton(id, 16, 16)
+	left := max(x, 102)
 	if v.id == "" {
-		left := x
-		if v.fromPrivacy != nil {
-			u.button("archiveBack", "‹ 返回", x, 15, 66, 34, "soft", u.archiveBack)
-			left += 78
-		}
 		u.text(left, 0, 150, 64, -20, u.c.ink, "个人档案")
-		u.text(left+100, 0, right-left-190, 64, 13, u.c.muted, "本机保存  ·  可离线查看")
+		u.text(left+100, 0, right-left-112, 64, 13, u.c.muted, "本机保存  ·  可离线查看")
 		u.edit("archiveName", v.name, "战网名、昵称或玩家 ID", x, 77, width-156, 34, false)
 		u.button("archiveSearch", "查询", x+width-148, 77, 70, 34, "primary", u.searchArchives)
 		u.button("archiveReset", "全部", x+width-70, 77, 70, 34, "soft", func() { u.setValue("archiveName", ""); u.searchArchives() })
 		u.drawArchiveList(x, 124, width, h-136)
 		return
 	}
-	u.button("archiveBack", "‹ 全部档案", x, 15, 96, 34, "soft", u.archiveBack)
 	card := v.data.Profile
 	if card.Player.ID != v.id {
 		u.archiveNotice(x, 78, width, 100)
 		return
 	}
-	u.text(x+110, 5, right-x-302, 30, -18, u.c.ink, card.Player.Name)
-	u.text(x+110, 32, right-x-302, 24, 12, u.c.muted, "ID "+v.id+"   ·   更新于 "+archiveUpdated(v.data.Updated))
+	u.text(left, 5, right-left-108, 30, -18, u.c.ink, card.Player.Name)
+	u.text(left, 32, right-left-108, 24, 12, u.c.muted, "ID "+v.id+"   ·   更新于 "+archiveUpdated(v.data.Updated))
 	if !u.panelBusy {
-		u.button("archiveDelete", "删除档案", right-164, 15, 90, 34, "danger", func() {
+		u.button("archiveDelete", "删除档案", right-90, 15, 90, 34, "danger", func() {
 			u.timer(archiveTimer, 0)
 			v.confirming = true
 			u.redraw()
@@ -497,6 +496,6 @@ func (u *nativeUI) confirmArchiveDeletion(w, h int) {
 		u.center(x, y+160, 494, 32, 14, u.c.muted, "正在删除…")
 		return
 	}
-	u.button("archiveCancel", "取消", x+260, y+159, 84, 34, "soft", func() { u.records.confirming = false; u.redraw() })
+	u.button("archiveCancel", "取消", x+260, y+159, 84, 34, "soft", u.goBack)
 	u.button("archiveConfirm", "确认删除", x+355, y+159, 112, 34, "danger", u.deleteArchive)
 }

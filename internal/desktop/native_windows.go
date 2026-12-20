@@ -225,7 +225,7 @@ func (u *nativeUI) startLogin(target *store.Player) {
 		u.loginTarget = target
 		return
 	}
-	u.openPanel("scan")
+	u.openLoginPanel("scan")
 	u.loginTarget = target
 	u.scanStage = "waiting"
 	u.a.openLogin()

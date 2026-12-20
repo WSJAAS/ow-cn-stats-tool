@@ -36,10 +36,10 @@ func (u *nativeUI) drawScan(w, h int) {
 	if u.loginTarget != nil {
 		title = "登录后查询 " + u.loginTarget.Name
 	}
-	u.text(x+18, y, right-x-355, 56, -17, u.c.ink, title)
-	u.right(right-348, y, 134, 56, 14, u.c.muted, "ds.163.com")
-	u.button("manual", "手动凭据", right-188, y+12, 96, 32, "link", u.openManual)
-	u.button("scanClose", "返回", right-80, y+12, 66, 32, "soft", u.closePanels)
+	u.backButton("scanClose", x+14, y+12)
+	u.text(x+100, y, right-x-360, 56, -17, u.c.ink, title)
+	u.right(right-248, y, 126, 56, 13, u.c.muted, "ds.163.com")
+	u.button("manual", "手动凭据", right-110, y+12, 96, 32, "link", u.openManual)
 	y += height - 46
 	message := scanMessages[u.scanStage]
 	if u.notice != "" {

@@ -89,10 +89,15 @@ func (u *nativeUI) layout(w, h int) {
 		u.box(0, 0, w, top, 0, u.c.surface)
 		u.box(0, top-1, w, 1, 0, u.c.edge)
 		u.hit("windowDrag", "", 0, 0, w, top-1, nil)
-		brand := 18
+		offset := 0
+		if len(u.stack) > 0 {
+			u.playerBack(12)
+			offset = 40
+		}
+		brand := offset + 18
 		if hasLibrary {
-			brand = 53
-			u.button("collapse", "☰", 12, 12, 34, 34, "plain", func() {
+			brand = offset + 53
+			u.button("collapse", "☰", offset+12, 12, 34, 34, "plain", func() {
 				if narrow {
 					u.drawer = !u.drawer
 					u.redraw()
@@ -101,7 +106,9 @@ func (u *nativeUI) layout(w, h int) {
 				u.savePrefs(func(p *config.Settings) { p.Collapsed = !p.Collapsed }, nil)
 			})
 		}
-		u.logo(brand, 13, 32)
+		if offset == 0 || w >= 870 {
+			u.logo(brand, 13, 32)
+		}
 		// The system theme label needs extra room after rounding a 13 DIP
 		// font to 20 physical pixels at 150% display scaling.
 		actionW, themeW := 56, 66
@@ -109,6 +116,9 @@ func (u *nativeUI) layout(w, h int) {
 		theme := map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[u.a.prefs.Theme]
 		if w < 870 {
 			actionW, themeW, start = 46, 46, brand+46
+			if offset != 0 {
+				start = brand + 6
+			}
 			if u.a.prefs.Theme == "system" {
 				theme = "系统"
 			}
@@ -293,18 +303,15 @@ func rolesOf(p *dashen.Profile) (out [3]dashen.Role) {
 func (u *nativeUI) drawProfile(x, y, w int) int {
 	profile := u.profile
 	p := profile.Player
-	if n := len(u.stack); n > 0 {
-		u.button("back", "‹  返回 "+u.stack[n-1].profile.Player.Name, x, y, 220, 32, "active", func() { u.restore(-1) })
-		if n > 1 {
-			u.button("jump", "跳转记录  ▾", x+230, y, 108, 32, "soft", func() {
-				var names []string
-				for _, page := range u.stack {
-					names = append(names, page.profile.Player.Name)
-				}
-				u.popup(names, u.restore)
-			})
-		}
-		y += 44
+	if len(u.stack) > 1 {
+		u.button("jump", "跳转记录 ▾", x, y, 108, 32, "soft", func() {
+			var names []string
+			for _, page := range u.stack {
+				names = append(names, page.profile.Player.Name)
+			}
+			u.popup(names, u.restore)
+		})
+		y += 42
 	}
 	u.drawAvatar(x, y, 46)
 	u.text(x+58, y, w-406, 26, -20, u.c.ink, p.Name)

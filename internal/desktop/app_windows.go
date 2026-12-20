@@ -318,6 +318,10 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 	if !isMain && !isLogin {
 		return first(procDef.Call(h, uintptr(msg), w, l))
 	}
+	if ui, ok := a.main.(*nativeUI); ok && ui.a != nil && !a.quitting && mouseBack(msg, w, l) {
+		ui.goBack()
+		return 1
+	}
 	if ui, ok := a.main.(*nativeUI); isMain && ok && ui.a != nil && !a.quitting {
 		if !a.mini {
 			if result, handled := ui.frameMessage(msg, w, l); handled {

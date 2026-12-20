@@ -25,6 +25,7 @@ type panelState struct {
 	panelMessage                   string
 	cancelManual                   context.CancelFunc
 	loginTarget                    *store.Player
+	loginSettings                  *config.Settings
 	draft                          config.Settings
 	notePlayerID                   string
 	logFilter, logSession, logPath string
@@ -51,10 +52,26 @@ func (u *nativeUI) openSettings() {
 	u.draft = next
 }
 
+func (u *nativeUI) settingsDraft() config.Settings {
+	draft := u.draft
+	draft.MainKey, draft.MiniKey = u.value("keyMain"), u.value("keyMini")
+	return draft
+}
+
+// Switching between QR and manual login keeps the original return path.
+// A settings draft never contains the fields of a credential editor.
+func (u *nativeUI) openLoginPanel(panel string) {
+	origin, target := u.loginSettings, u.loginTarget
+	if u.panel == "settings" {
+		draft := u.settingsDraft()
+		origin = &draft
+	}
+	u.openPanel(panel)
+	u.loginSettings, u.loginTarget = origin, target
+}
+
 func (u *nativeUI) openManual() {
-	target := u.loginTarget
-	u.openPanel("manual")
-	u.loginTarget = target
+	u.openLoginPanel("manual")
 	u.focus("role")
 }
 
@@ -71,8 +88,7 @@ func (u *nativeUI) openSettingsPage(name string) {
 	if u.panelBusy {
 		return
 	}
-	draft := u.draft
-	draft.MainKey, draft.MiniKey = u.value("keyMain"), u.value("keyMini")
+	draft := u.settingsDraft()
 	u.openPanel(name)
 	u.draft = draft
 	if name == "logs" {
@@ -230,15 +246,20 @@ func (u *nativeUI) drawPanel(w, h int) {
 	x, y := (w-width)/2, (h-height)/2
 	// Hit testing runs back to front. Empty space inside the card must not
 	// dismiss the panel, including when a drag starts on the backdrop.
-	u.hit("panelBackdrop", "", 0, 0, w, h, u.closePanels)
+	u.hit("panelBackdrop", "", 0, 0, w, h, u.goBack)
 	u.hit("panelSurface", "", x, y, width, height, nil)
 	u.hit("windowDrag", "", 0, 0, w, 56, nil)
 	u.hit("windowDrag", "", x, y, width, 54, nil)
 	u.box(x, y, width, height, 14, u.c.surface)
 	x, y, width, height = x+20, y+12, width-40, height-28
+	id := "panelClose"
+	switch u.panel {
+	case "logs", "about", "privacy":
+		id = "settings"
+	}
+	u.backButton(id, x, y)
 	right := headingRight(w, x+width, y)
-	u.text(x, y, right-x-80, 32, -20, u.c.ink, title)
-	u.button("panelClose", "返回", right-64, y, 64, 32, "soft", u.closePanels)
+	u.text(x+86, y, right-x-86, 32, -19, u.c.ink, title)
 	u.box(x, y+42, width, 1, 0, u.c.edge)
 	y, height = y+52, height-52
 	switch u.panel {
@@ -630,8 +651,7 @@ func (u *nativeUI) drawLogs(x, y, w, h int) {
 	default:
 		u.text(x, y+h-74, w, 28, 13, u.c.muted, "仅记录事件、结果、状态码和耗时。二维码、凭据、玩家名和请求原文不会写入日志。")
 	}
-	u.button("settings", "返回设置", x, y+h-34, 98, 34, "soft", u.openSettings)
-	u.button("clearLogs", "清空日志", x+108, y+h-34, 96, 34, "danger", func() { u.readLogs(true) })
+	u.button("clearLogs", "清空日志", x, y+h-34, 96, 34, "danger", func() { u.readLogs(true) })
 	u.button("copyLogs", "复制摘要", x+w-216, y+h-34, 96, 34, "soft", func() {
 		summary := logSummary(rows)
 		if u.copyText(summary) {

@@ -70,7 +70,6 @@ func (u *nativeUI) copyRepository() {
 
 func (u *nativeUI) settingsFooter(x, y, w, h int) {
 	u.box(x, y+h-43, w, 1, 0, u.c.edge)
-	u.button("settings", "返回设置", x, y+h-34, 100, 34, "soft", u.openSettings)
 	ink := u.c.good
 	if u.panelIssue {
 		ink = u.c.bad
@@ -81,7 +80,7 @@ func (u *nativeUI) settingsFooter(x, y, w, h int) {
 			text, ink = issue, u.c.bad
 		}
 	}
-	u.right(x+110, y+h-34, w-110, 34, 13, ink, text)
+	u.text(x, y+h-34, w, 34, 13, ink, text)
 }
 
 func (u *nativeUI) drawAbout(x, y, w, h int) {

@@ -299,6 +299,9 @@ func TestWin32Workflow(t *testing.T) {
 		if e := shot("logs"); e != nil {
 			return e
 		}
+		if e := click("settings"); e != nil {
+			return e
+		}
 		if e := click("panelClose"); e != nil {
 			return e
 		}

@@ -634,13 +634,13 @@ func (u *nativeUI) drawScore(w, h int) {
 		title = "单局明细"
 	}
 	headerW := bodyW - windowActionsWidth
-	u.text(x, 0, headerW-200, head, -19, u.c.ink, title+"　"+matchScore(d.Match)+"　·　"+modeLabel(u.mode))
+	u.backButton("scoreClose", x, 12)
+	u.text(x+86, 0, headerW-210, head, -19, u.c.ink, title+"　"+matchScore(d.Match)+"　·　"+modeLabel(u.mode))
 	status := matchDuration(d.Duration)
 	if u.chainBusy {
 		status = "正在读取玩家…"
 	}
-	u.right(x+headerW-200, 0, 118, head, 13, u.c.muted, status)
-	u.button("scoreClose", "返回", x+headerW-66, 12, 66, 32, "soft", u.closeDetail)
+	u.right(x+headerW-118, 0, 118, head, 13, u.c.muted, status)
 	if u.chainFailed && u.reportError != "" {
 		u.box(x, head, bodyW, 40, 8, u.c.badBg)
 		u.text(x+12, head, bodyW-96, 40, 13, u.c.bad, u.reportError)
