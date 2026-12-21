@@ -68,6 +68,7 @@ type App struct {
 	prefs                                     config.Settings
 	activeKeys                                [2]string
 	backend                                   *api.Server
+	updateTransport                           http.RoundTripper
 	queue                                     chan func()
 	done                                      chan struct{}
 	onReady                                   func()
@@ -124,6 +125,7 @@ func (a *App) run(content windowContent, tr http.RoundTripper, observe func(stri
 	}
 	user.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
 	a.main = content
+	a.updateTransport = tr
 	running = a
 	defer func() { running = nil }()
 	a.queue = make(chan func(), 64)
@@ -212,6 +214,17 @@ func (a *App) post(fn func()) bool {
 		return first(procPost.Call(a.hwnd, wmDispatch, 0, 0)) != 0
 	default:
 		return false
+	}
+}
+
+// A worker may wait for a slot without stalling the UI. Dropping a completion
+// when the queue is full would leave its button disabled indefinitely.
+func (a *App) postWorker(ctx context.Context, fn func()) {
+	select {
+	case <-ctx.Done():
+	case <-a.done:
+	case a.queue <- fn:
+		procPost.Call(a.hwnd, wmDispatch, 0, 0)
 	}
 }
 

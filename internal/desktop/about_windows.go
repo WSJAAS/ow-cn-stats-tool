@@ -10,9 +10,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"ow-cn-stats-tool/internal/config"
+	"ow-cn-stats-tool/internal/update"
 )
-
-const repositoryURL = "https://github.com/WSJAAS/ow-cn-stats-tool"
 
 // The desktop package links the same VERSIONINFO and icon group into the
 // release executable and the native window tests.
@@ -48,20 +47,24 @@ func executableVersion(path string) string {
 	return version
 }
 
-// Only two fixed HTTPS URLs can reach the default browser. Never include
-// diagnostics, local paths, account IDs, or other player data.
-func (u *nativeUI) openRepository(issues bool) {
-	link := repositoryURL
-	if issues {
-		link += "/issues"
+// Only fixed project URLs can reach the browser, never a URL from a response.
+func (u *nativeUI) openProjectPage(link string) {
+	switch link {
+	case update.RepositoryURL, update.RepositoryURL + "/issues", update.ReleaseURL:
+	default:
+		return
 	}
 	if err := windows.ShellExecute(windows.Handle(u.a.hwnd), wide("open"), wide(link), nil, nil, windows.SW_SHOWNORMAL); err != nil {
-		u.panelFeedback("无法打开默认浏览器，请复制仓库地址。", true)
+		if u.panel == "about" {
+			u.panelFeedback("无法打开浏览器，请复制仓库地址后手动访问。", true)
+		} else {
+			u.toast("无法打开浏览器，请到设置 → 关于复制仓库地址")
+		}
 	}
 }
 
 func (u *nativeUI) copyRepository() {
-	if u.copyText(repositoryURL) {
+	if u.copyText(update.RepositoryURL) {
 		u.panelFeedback("已复制仓库地址", false)
 	} else {
 		u.panelFeedback("无法写入剪贴板，请稍后重试。", true)
@@ -93,13 +96,14 @@ func (u *nativeUI) drawAbout(x, y, w, h int) {
 	u.text(x+72, y+2, w-214, 30, -20, u.c.ink, productTitle+"   "+productVersion())
 	u.monoText(x+72, y+32, w-214, 24, 12, u.c.muted, edition+" · Windows x64 · Go / Direct2D / SQLite")
 	u.button("gallery", "段位一览", x+w-122, y+12, 122, 36, "active", func() { u.openGallery("") })
-	y0 := y + 72 + gap
-	u.borderBox(x, y0, w, 92, 9, u.c.soft, u.c.edge)
-	u.monoText(x+14, y0+8, w-28, 30, -13, u.c.cyan, repositoryURL)
-	u.button("repo", "打开仓库", x+14, y0+46, 100, 32, "primary", func() { u.openRepository(false) })
-	u.button("issues", "问题反馈", x+124, y0+46, 100, 32, "active", func() { u.openRepository(true) })
-	u.button("copyRepo", "复制地址", x+234, y0+46, 100, 32, "link", u.copyRepository)
-	y0 += 102 + gap
+	y0 := y + 68 + gap
+	u.drawUpdateControls(x, y0, w)
+	y0 += 72 + gap
+	u.monoText(x, y0, w-270, 32, 12, u.c.cyan, update.RepositoryURL)
+	u.button("repo", "打开仓库", x+w-262, y0, 84, 32, "active", func() { u.openProjectPage(update.RepositoryURL) })
+	u.button("issues", "问题反馈", x+w-172, y0, 84, 32, "soft", func() { u.openProjectPage(update.RepositoryURL + "/issues") })
+	u.button("copyRepo", "复制地址", x+w-82, y0, 82, 32, "link", u.copyRepository)
+	y0 += 40 + gap
 	u.text(x, y0, w, 24, -14, u.c.ink, "开源与隐私")
 	for i, line := range []string{
 		"国服战绩社区工具，采用 GPL-3.0-only 许可，与暴雪、网易及网易大神无官方关联。",

@@ -17,6 +17,7 @@ const (
 	tipTimer     = 13
 	motionTimer  = 14
 	archiveTimer = 15
+	updateTimer  = 16
 )
 
 var (
@@ -378,6 +379,8 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		}
 		u.timer(w, 0)
 		switch w {
+		case updateTimer:
+			u.autoCheckUpdates()
 		case lookupTimer:
 			if u.focused() == "query" && !u.edits["query"].composing {
 				u.lookup(false)

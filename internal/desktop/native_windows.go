@@ -44,6 +44,7 @@ type nativeUI struct {
 	dragScroll                                             func(int)
 	query                                                  string
 	avatar                                                 playerAvatar
+	updates                                                updateState
 }
 
 func (u *nativeUI) start(a *App) error {
@@ -61,6 +62,7 @@ func (u *nativeUI) start(a *App) error {
 	if u.signedIn {
 		u.loadPlayer(api.Input{Self: true}, false, false)
 	}
+	u.autoCheckUpdates()
 	return nil
 }
 func (u *nativeUI) readSession() {

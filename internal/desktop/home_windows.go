@@ -62,6 +62,10 @@ func (u *nativeUI) layout(w, h int) {
 			u.button("retry", label, x+width-72, top+7, 72, 30, "danger", action)
 			bodyTop += 44
 		}
+		if u.updates.showBanner() {
+			u.drawUpdateBanner(x, bodyTop, width)
+			bodyTop += 46
+		}
 		done := u.clip(rail, bodyTop, w-rail, h-bodyTop)
 		y := bodyTop + 12 - u.scroll
 		if u.profile != nil {

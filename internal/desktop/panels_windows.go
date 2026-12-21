@@ -436,6 +436,7 @@ func (u *nativeUI) resetSettings() {
 	u.draft = config.Default()
 	u.draft.DisableArchive = u.a.prefs.DisableArchive
 	u.draft.AllowAI = u.a.prefs.AllowAI
+	u.draft.DisableUpdateCheck = u.a.prefs.DisableUpdateCheck
 	u.setValue("keyMain", "")
 	u.setValue("keyMini", "")
 	u.panelFeedback("已恢复默认值，保存后生效", false)

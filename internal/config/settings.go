@@ -77,16 +77,17 @@ func probeDirectory(root string) error {
 }
 
 type Settings struct {
-	Theme          string `json:"theme"`
-	Scale          string `json:"scale,omitempty"`
-	MainKey        string `json:"mainKey"`
-	MiniKey        string `json:"miniKey"`
-	Opacity        int    `json:"opacity"`
-	ExitOnClose    bool   `json:"exitOnClose"`
-	Collapsed      bool   `json:"collapsed"`
-	DisableArchive bool   `json:"disableArchive,omitempty"`
-	AllowAI        bool   `json:"allowAI,omitempty"`
-	ReduceMotion   bool   `json:"reduceMotion,omitempty"`
+	Theme              string `json:"theme"`
+	Scale              string `json:"scale,omitempty"`
+	MainKey            string `json:"mainKey"`
+	MiniKey            string `json:"miniKey"`
+	Opacity            int    `json:"opacity"`
+	ExitOnClose        bool   `json:"exitOnClose"`
+	Collapsed          bool   `json:"collapsed"`
+	DisableArchive     bool   `json:"disableArchive,omitempty"`
+	AllowAI            bool   `json:"allowAI,omitempty"`
+	ReduceMotion       bool   `json:"reduceMotion,omitempty"`
+	DisableUpdateCheck bool   `json:"disableUpdateCheck,omitempty"`
 }
 
 func Default() Settings { return Settings{Theme: "system", Scale: "auto", Opacity: 100} }
@@ -99,12 +100,20 @@ func Load(file string) Settings {
 	// Read privacy separately so an invalid theme, opacity or hotkey cannot
 	// undo an opt-out. Only a missing field gets the legacy default.
 	var privacy *struct {
-		DisableArchive json.RawMessage `json:"disableArchive"`
-		AllowAI        json.RawMessage `json:"allowAI"`
+		DisableArchive     json.RawMessage `json:"disableArchive"`
+		AllowAI            json.RawMessage `json:"allowAI"`
+		DisableUpdateCheck json.RawMessage `json:"disableUpdateCheck"`
 	}
 	if e != nil || json.Unmarshal(b, &privacy) != nil || privacy == nil {
 		fallback.DisableArchive = true
+		fallback.DisableUpdateCheck = true
 		return fallback
+	}
+	// Keep the opt-out even if an unrelated appearance preference is invalid.
+	switch string(privacy.DisableUpdateCheck) {
+	case "", "false":
+	default:
+		fallback.DisableUpdateCheck = true
 	}
 	switch string(privacy.DisableArchive) {
 	case "", "false":

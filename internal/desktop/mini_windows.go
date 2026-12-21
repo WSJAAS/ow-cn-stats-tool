@@ -393,6 +393,9 @@ func (u *nativeUI) drawMiniTools(w, h int) {
 			alpha = u.alpha
 		}
 		trackX, trackW := miniAlphaTrack(w)
+		if u.updates.showBanner() {
+			u.button("miniUpdate", "有新版", 88, y+2, 60, 22, "active", u.openUpdateDetails)
+		}
 		u.vectorIcon("opacity", trackX-18, y+7, 12, u.c.muted)
 		hotAlpha := u.hit("alpha", fmt.Sprintf("小窗不透明度 %d%%", alpha), trackX-6, y, trackW+12, barH, func() {})
 		dx := (alpha - 70) * trackW / 30

@@ -41,6 +41,29 @@ func TestSettingsAndHotkeys(t *testing.T) {
 	}
 }
 
+func TestUpdateCheckPreferences(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "settings.json")
+	for _, raw := range []string{`{}`, `{"theme":"dark","opacity":100}`} {
+		if err := os.WriteFile(file, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if config.Load(file).DisableUpdateCheck {
+			t.Fatal("existing installs should receive update reminders")
+		}
+	}
+	p := config.Default()
+	p.DisableUpdateCheck = true
+	if err := config.Save(file, p); err != nil || config.Load(file) != p {
+		t.Fatal("update preference didn't survive a restart", err)
+	}
+	if err := os.WriteFile(file, []byte(`{"disableUpdateCheck":true,"theme":"unknown"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !config.Load(file).DisableUpdateCheck {
+		t.Fatal("invalid theme undid update opt-out")
+	}
+}
+
 func TestArchivePrivacyOnSettingsFallback(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "settings.json")
@@ -49,8 +72,10 @@ func TestArchivePrivacyOnSettingsFallback(t *testing.T) {
 	}
 	paused := config.Default()
 	paused.DisableArchive = true
-	if got := config.Load(dir); got != paused {
-		t.Fatal("无法读取配置时应暂停自动归档", got)
+	unreadable := paused
+	unreadable.DisableUpdateCheck = true
+	if got := config.Load(dir); got != unreadable {
+		t.Fatal("无法读取配置时应暂停自动归档和更新检查", got)
 	}
 	for _, tc := range []struct {
 		name, raw string
@@ -63,9 +88,9 @@ func TestArchivePrivacyOnSettingsFallback(t *testing.T) {
 		{"invalid type enabled", `{"scale":42,"disableArchive":false}`, config.Default()},
 		{"invalid privacy", `{"disableArchive":"false"}`, paused},
 		{"null privacy", `{"disableArchive":null}`, paused},
-		{"null document", "null", paused},
-		{"broken document", `{"disableArchive":false,`, paused},
-		{"empty document", "", paused},
+		{"null document", "null", unreadable},
+		{"broken document", `{"disableArchive":false,`, unreadable},
+		{"empty document", "", unreadable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(file, []byte(tc.raw), 0600); err != nil {
