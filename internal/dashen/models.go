@@ -59,6 +59,7 @@ type Hero struct {
 }
 type Profile struct {
 	Player  store.Player `json:"player"`
+	Season  string       `json:"season,omitempty"`
 	Icon    string       `json:"icon"`
 	Title   string       `json:"title"`
 	Level   string       `json:"level"`
@@ -83,6 +84,7 @@ type Stats struct {
 	Received string `json:"received"`
 }
 type Match struct {
+	Season   string `json:"season,omitempty"`
 	RoleType string `json:"roleType,omitempty"`
 	ID       string `json:"id"`
 	Map      string `json:"map"`

@@ -104,7 +104,7 @@ func TestArchiveDeleteIsolationAndNoResurrection(t *testing.T) {
 			check(t, db.Close())
 			db = openTest(t, path)
 		}
-		for key, want := range map[string]int{"foreign_keys": 1, "busy_timeout": 3000, "secure_delete": 1, "user_version": 1} {
+		for key, want := range map[string]int{"foreign_keys": 1, "busy_timeout": 3000, "secure_delete": 1, "user_version": 2} {
 			var got int
 			check(t, db.conn.QueryRow("PRAGMA "+key).Scan(&got))
 			if got != want {

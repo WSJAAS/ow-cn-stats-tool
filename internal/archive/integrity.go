@@ -9,17 +9,29 @@ import (
 
 // Children precede the parent for explicit deletion. The archive owns these
 // tables. SQL identifiers are never derived from database contents or input.
-var archiveTables = [...]struct{ name, columns, key string }{
-	{"roles", "player_id,slot,role,current_rank,peak,games,win,kda", "player_id,slot"},
-	{"heroes", "player_id,slot,name,games,win", "player_id,slot"},
-	{"matches", "player_id,match_id,mode,started_ms," + matchStats + ",party_count", "player_id,match_id"},
-	{"profiles", "player_id,name,title,level,hours,games,win,updated", "player_id"},
+type archiveTable struct{ name, columns, key string }
+
+var (
+	roleTable     = archiveTable{"roles", "player_id,slot,role,current_rank,peak,games,win,kda", "player_id,slot"}
+	heroTable     = archiveTable{"heroes", "player_id,slot,name,games,win", "player_id,slot"}
+	profileTable  = archiveTable{"profiles", "player_id,name,title,level,hours,games,win,updated", "player_id"}
+	legacyMatches = archiveTable{"matches", "player_id,match_id,mode,started_ms," + matchStats + ",party_count", "player_id,match_id"}
+	v1Tables      = []archiveTable{roleTable, heroTable, legacyMatches, profileTable}
+)
+
+var archiveTables = []archiveTable{
+	{"season_roles", "player_id,season,slot,role,current_rank,peak,games,win,kda", "player_id,season,slot"},
+	{"season_heroes", "player_id,season,slot,name,games,win", "player_id,season,slot"},
+	{"season_stats", "player_id,season,games,win", "player_id,season"},
+	roleTable, heroTable,
+	{"matches", legacyMatches.columns + ",season,seen_default", legacyMatches.key},
+	profileTable,
 }
 
 // Validate the structural features relied upon by readers, inserts and
 // deletes. A correct application_id and version alone do not imply these.
-func verifyArchive(tx *sql.Tx) error {
-	for _, table := range archiveTables {
+func verifyArchive(tx *sql.Tx, tables []archiveTable) error {
+	for _, table := range tables {
 		var columns, key string
 		var strict, cascade bool
 		err := tx.QueryRow(`SELECT
@@ -35,7 +47,7 @@ func verifyArchive(tx *sql.Tx) error {
 			return errors.New("档案表结构不兼容")
 		}
 	}
-	for _, table := range archiveTables {
+	for _, table := range tables {
 		if table.name == "profiles" {
 			continue
 		}

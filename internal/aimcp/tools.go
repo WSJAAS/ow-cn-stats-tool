@@ -14,6 +14,7 @@ import (
 
 	"ow-cn-stats-tool/internal/archive"
 	"ow-cn-stats-tool/internal/config"
+	"ow-cn-stats-tool/internal/dashen"
 )
 
 const maxPage = 100000
@@ -32,9 +33,10 @@ var tools = []object{
 	tool("search_players", "按完整战网名或数字玩家 ID 精确查询本机已保存的档案，最多 5 条。", "query", object{
 		"query": object{"type": "string", "minLength": 1, "maxLength": 128},
 	}),
-	tool("read_matches", "按玩家 ID 读取本机档案摘要及已保存对局，时间倒序，每页 20 场。资料卡为竞技赛季快照，筛选仅作用于对局。空字符串表示数据缺失。", "playerId", object{
+	tool("read_matches", "按玩家 ID 查询本机档案，每页 20 场，最新的在前。seasons 列出已保存的赛季编号。指定 season 可读取对应的竞技资料和对局，省略时返回默认竞技资料和所有赛季的对局。其他筛选只影响对局。对局的 season 为空表示编号未知。", "playerId", object{
 		"playerId": object{"type": "string", "pattern": playerID.String()},
 		"page":     object{"type": "integer", "minimum": 1, "maximum": maxPage, "default": 1},
+		"season":   object{"type": "string", "pattern": "^(1[5-9]|[2-9][0-9]|[1-9][0-9]{2})$", "description": "赛季编号字符串，如 \"25\"。省略可查看全部对局。"},
 		"mode":     object{"type": "string", "enum": []string{"sport", "leisure"}, "description": "竞技 sport，休闲 leisure。省略表示全部。"},
 		"role":     object{"type": "string", "enum": []string{"tank", "dps", "healer"}, "description": "重装 tank，输出 dps，支援 healer。省略表示全部。"},
 		"query":    object{"type": "string", "minLength": 1, "maxLength": 128, "description": "地图、英雄或对局编号关键词"},
@@ -79,8 +81,8 @@ func (s *session) call(name string, args object) object {
 }
 
 type arguments struct {
-	id, mode, role, query string
-	page                  int
+	id, mode, role, query, season string
+	page                          int
 }
 
 func parseArgs(name string, args object) (arguments, bool) {
@@ -101,6 +103,11 @@ func parseArgs(name string, args object) (arguments, bool) {
 				return a, false
 			}
 			a.id = v
+		case "season":
+			if v == "" || !dashen.ValidSeason(v) {
+				return a, false
+			}
+			a.season = v
 		case "role":
 			if v != "tank" && v != "dps" && v != "healer" {
 				return a, false
@@ -138,19 +145,26 @@ func (a arguments) read(db *archive.DB) (object, error) {
 		}
 		return object{"players": players}, nil
 	}
-	page, err := db.Read(a.id, a.mode, a.role, a.query, a.page)
+	var page archive.Page
+	var err error
+	if a.season == "" {
+		page, err = db.Read(a.id, a.mode, a.role, a.query, a.page)
+	} else {
+		page, err = db.ReadSeason(a.id, a.mode, a.role, a.query, a.page, a.season)
+	}
 	if err != nil {
 		return nil, err
 	}
 	p := page.Profile
-	card := object{"playerId": p.Player.ID, "name": p.Player.Name, "title": p.Title, "level": p.Level,
+	card := object{"playerId": p.Player.ID, "name": p.Player.Name, "season": p.Season, "title": p.Title, "level": p.Level,
 		"hours": p.Hours, "games": p.Games, "win": p.Win, "roles": p.Roles, "heroes": p.Heroes}
 	rows := make([]object, 0, len(page.Matches))
 	for _, m := range page.Matches {
-		rows = append(rows, object{"id": m.ID, "mode": m.Mode, "role": m.RoleType, "begin": m.Begin, "duration": m.Duration,
+		rows = append(rows, object{"id": m.ID, "season": m.Season, "mode": m.Mode, "role": m.RoleType, "begin": m.Begin, "duration": m.Duration,
 			"map": m.Map, "hero": m.Hero, "rank": m.Rank, "result": m.Result, "home": m.Home, "away": m.Away,
 			"kill": m.Kill, "assist": m.Assist, "death": m.Death, "finalHit": m.FinalHit, "damage": m.Damage,
 			"heal": m.Heal, "resist": m.Resist, "taken": m.Taken, "received": m.Received, "partyCount": m.PartyCount})
 	}
-	return object{"profile": card, "updatedMs": page.Updated, "page": a.page, "pageSize": archive.PageSize, "total": page.Total, "matches": rows}, nil
+	return object{"profile": card, "season": a.season, "seasons": page.Seasons, "updatedMs": page.Updated,
+		"page": a.page, "pageSize": archive.PageSize, "total": page.Total, "matches": rows}, nil
 }

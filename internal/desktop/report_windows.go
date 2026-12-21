@@ -48,6 +48,7 @@ type reportState struct {
 	previewReq                        reportRequest
 	staged                            map[int]dashen.RowStats
 	loading                           matchTarget
+	loadingSeason                     string
 	stack                             []reportPage
 	listBusy, profileBusy, detailBusy bool
 	chainBusy, chainFailed            bool
@@ -75,6 +76,20 @@ func (s *reportState) targetList() matchTarget {
 }
 
 func (s *reportState) targetMode() string { return s.targetList().mode }
+
+func (p *reportPage) season() string {
+	if p.profile == nil {
+		return ""
+	}
+	return p.profile.Season
+}
+
+func (s *reportState) targetSeason() string {
+	if s.profileBusy && s.listBusy {
+		return s.loadingSeason
+	}
+	return s.season()
+}
 
 type playerQuery struct {
 	input  api.Input
@@ -160,12 +175,17 @@ func (s *reportState) setPlayer(profile *dashen.Profile, chain bool) {
 			s.stack = nil
 		}
 		s.reportPage = reportPage{mode: "sport", page: 1}
+	} else if s.profile.Season != profile.Season {
+		// Keep the queue and navigation stack, never the old season's rows,
+		// summary filters, pending detail markers or mini-window history.
+		s.reportPage = reportPage{mode: s.mode, page: 1}
 	}
 	s.profile = profile
 }
 
 func (u *nativeUI) loadPlayer(p api.Input, chain, refresh bool) {
 	p.Refresh = refresh
+	p.Season = u.targetSeason()
 	q := playerQuery{input: p, chain: chain}
 	if refresh && u.profile != nil && p.ID == u.profile.Player.ID {
 		q.input.Name = u.profile.Player.Name
@@ -176,6 +196,7 @@ func (u *nativeUI) loadPlayer(p api.Input, chain, refresh bool) {
 
 func (u *nativeUI) searchPlayer(p api.Input) {
 	draft := u.query
+	p.Season = u.targetSeason()
 	u.requestPlayer(playerQuery{input: p, draft: &draft})
 }
 
@@ -189,6 +210,7 @@ func (s *reportState) beginPlayer(q playerQuery) {
 	s.detailReq.stop()
 	s.detailBusy = false
 	s.listBusy, s.loading = q.reload.mode != "", q.reload
+	s.loadingSeason = q.input.Season
 	s.profileBusy, s.chainBusy, s.chainFailed = true, q.chain, false
 	s.reportError, s.retry = "", nil
 }
@@ -219,7 +241,7 @@ func (u *nativeUI) requestPlayer(q playerQuery) {
 				q.reload, u.listBusy = u.loading, false
 			}
 			u.chainFailed = q.chain
-			u.reportError = q.name() + " · " + err.Error()
+			u.reportError = q.name() + " · " + dashen.SeasonLabel(q.input.Season) + " · " + err.Error()
 			q.input.Refresh = true
 			u.retry = func() { u.requestPlayer(q) }
 			u.redraw()
@@ -313,7 +335,7 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 	if !start {
 		return
 	}
-	p := api.Input{ID: u.profile.Player.ID, Mode: mode, Page: page, Refresh: refresh}
+	p := api.Input{ID: u.profile.Player.ID, Mode: mode, Season: u.season(), Page: page, Refresh: refresh}
 	finish := func(data any, err error) {
 		changed := u.mode != mode || u.page != page
 		if u.preview != nil && !u.previewValid() {
@@ -324,7 +346,7 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 			if u.expired(err) {
 				return
 			}
-			label := modeLabel(mode)
+			label := dashen.SeasonLabel(p.Season) + " " + modeLabel(mode)
 			u.reportError = fmt.Sprintf("%s · 第 %d 页 · %s", label, page, err)
 			u.retry = func() { u.loadMatches(mode, page, true) }
 		} else if u.setMatches(mode, page, data.([]dashen.Match)) {
@@ -426,7 +448,7 @@ func (u *nativeUI) fillMatchRows() {
 		return
 	}
 	u.rowIndex = index
-	p := api.Input{ID: u.profile.Player.ID, Match: u.rows[index].ID, Refresh: u.rows[index].forceRefresh}
+	p := api.Input{ID: u.profile.Player.ID, Season: u.season(), Match: u.rows[index].ID, Refresh: u.rows[index].forceRefresh}
 	u.fetchReport(&u.rowReq, "match-row", p, func(data any, err error) {
 		if err != nil && u.expired(err) {
 			return
@@ -501,7 +523,7 @@ func (u *nativeUI) readDetail(index int) {
 }
 
 func (u *nativeUI) fetchDetail(index int, id string, refresh bool) {
-	p := api.Input{ID: u.profile.Player.ID, Match: id, Refresh: refresh}
+	p := api.Input{ID: u.profile.Player.ID, Season: u.season(), Match: id, Refresh: refresh}
 	u.fetchReport(&u.detailReq, "detail", p, func(data any, err error) {
 		u.detailBusy = false
 		if err != nil {

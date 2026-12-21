@@ -413,7 +413,12 @@ func (u *nativeUI) drawMatches(x, y, w int) int {
 	if u.scroll >= 58 && u.profile != nil {
 		title = u.profile.Player.Name
 	}
-	u.text(x+23, head, w-430, 44, -15, u.c.ink, title)
+	if head > y && !u.previewing {
+		u.button("seasonPinned", dashen.SeasonLabel(u.season())+"  ▾", x+23, head+8, 94, 28, "active", u.openSeasons)
+		u.text(x+127, head, w-535, 44, -14, u.c.ink, title)
+	} else {
+		u.text(x+23, head, w-430, 44, -15, u.c.ink, title)
+	}
 	status := ""
 	if u.previewing {
 		status = "本机记录"
@@ -421,7 +426,7 @@ func (u *nativeUI) drawMatches(x, y, w int) int {
 			status += " · 更新中"
 		}
 	} else if u.listBusy {
-		status = fmt.Sprintf("正在读取%s第 %d 页…", modeLabel(u.targetMode()), u.targetList().page)
+		status = fmt.Sprintf("读取%s%s第 %d 页…", dashen.SeasonLabel(u.targetSeason()), modeLabel(u.targetMode()), u.targetList().page)
 	} else if u.result != "" || u.hero != "" {
 		status = fmt.Sprintf("已筛选 %d / %d 场", len(indices), len(u.rows))
 		u.button("clearMatchFilter", "清除筛选", x+w-228, head+8, 82, 28, "link", func() { u.result, u.hero = "", ""; u.scroll = min(u.scroll, u.matchOffset); u.redraw() })
@@ -473,7 +478,7 @@ func (u *nativeUI) drawMatches(x, y, w int) int {
 		}
 		done()
 	} else {
-		msg := "暂无" + modeLabel(u.mode) + "对局"
+		msg := dashen.SeasonLabel(u.season()) + "暂无" + modeLabel(u.mode) + "对局"
 		switch {
 		case len(u.rows) > 0:
 			msg = "本页没有符合筛选条件的对局"
@@ -695,7 +700,7 @@ func (u *nativeUI) drawScore(w, h int) {
 	}
 	headerW := bodyW - windowActionsWidth
 	u.backButton("scoreClose", x, 12)
-	u.text(x+86, 0, headerW-210, head, -18, u.c.ink, title+"   "+matchScore(d.Match)+"  ·  "+modeLabel(u.mode))
+	u.text(x+86, 0, headerW-210, head, -18, u.c.ink, title+"   "+matchScore(d.Match)+"  ·  "+dashen.SeasonLabel(u.season())+" "+modeLabel(u.mode))
 	status := matchDuration(d.Duration)
 	if u.chainBusy {
 		status = "正在读取玩家…"

@@ -13,9 +13,9 @@ import (
 // Pages in RAM are scoped to one login. They never contain raw responses,
 // player access tokens or rosters, and are dropped on reset.
 type knownPage struct {
-	player string
-	target matchTarget
-	rows   []reportRow
+	player, season string
+	target         matchTarget
+	rows           []reportRow
 }
 
 type reportPreview struct {
@@ -28,11 +28,11 @@ func (s *reportState) rememberPage() {
 		return
 	}
 	id, target := s.profile.Player.ID, matchTarget{s.mode, s.page}
-	s.known = slices.DeleteFunc(s.known, func(p knownPage) bool { return p.player == id && p.target == target })
+	s.known = slices.DeleteFunc(s.known, func(p knownPage) bool { return p.player == id && p.season == s.season() && p.target == target })
 	if len(s.known) >= 8 {
 		s.known = slices.Delete(s.known, 0, 1)
 	}
-	s.known = append(s.known, knownPage{id, target, slices.Clone(s.rows)})
+	s.known = append(s.known, knownPage{id, s.season(), target, slices.Clone(s.rows)})
 }
 
 func (s *reportState) stopPreview() {
@@ -66,15 +66,16 @@ func (u *nativeUI) previewFirstPage(id, mode string) {
 		return
 	}
 	ctx := a.backend.ArchiveContext(u.previewReq.start(u.ctx))
+	season := u.season()
 	a.cleanup.Add(1)
 	go func() {
 		defer a.cleanup.Done()
-		data, ok := a.backend.ReportPreview(ctx, id, mode)
+		data, ok := a.backend.ReportPreviewForSeason(ctx, id, mode, season)
 		if !ok || ctx.Err() != nil || (id != "" && len(data.Matches) == 0) {
 			return
 		}
 		a.post(func() {
-			if a.quitting || !a.backend.ReportPreviewCurrent(ctx) || !u.signedIn || u.targetMode() != mode {
+			if a.quitting || !a.backend.ReportPreviewCurrent(ctx) || !u.signedIn || u.targetMode() != mode || u.season() != season {
 				return
 			}
 			if u.profile != nil && u.profile.Player.ID != data.Profile.Player.ID {
@@ -95,13 +96,13 @@ func (u *nativeUI) previewList(target matchTarget) {
 		u.stopPreview()
 		return
 	}
-	if p := u.preview; p != nil && p.profile.Player.ID == id && p.mode == target.mode && p.page == target.page {
+	if p := u.preview; p != nil && p.profile.Player.ID == id && p.season() == u.season() && p.mode == target.mode && p.page == target.page {
 		p.profile = u.profile
 		return
 	}
 	u.stopPreview()
 	for _, p := range u.known {
-		if p.player != id || p.target != target {
+		if p.player != id || p.season != u.season() || p.target != target {
 			continue
 		}
 		v := &reportPreview{}

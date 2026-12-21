@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ type archiveView struct {
 	people                                []archive.Summary
 	data                                  archive.Page
 	id, name, query, mode, role, expanded string
+	season                                string // Empty includes older matches without a recorded season.
 	page, listScroll                      int
 	read                                  reportRequest
 	fromPrivacy                           *config.Settings
@@ -54,7 +56,7 @@ func (u *nativeUI) archiveBack() {
 		return
 	}
 	if v.id != "" {
-		v.id, v.mode, v.role, v.query = "", "", "", ""
+		v.id, v.mode, v.role, v.query, v.season = "", "", "", "", ""
 		v.data = archive.Page{}
 		u.loadArchive(1)
 		return
@@ -93,7 +95,7 @@ func (u *nativeUI) loadArchive(page int) {
 	input := api.Input{Name: v.name}
 	if v.id != "" {
 		action = "archive-read"
-		input = api.Input{ID: v.id, Name: v.query, Mode: v.mode, Role: v.role, Page: page}
+		input = api.Input{ID: v.id, Name: v.query, Mode: v.mode, Role: v.role, Season: v.season, Page: page}
 	}
 	u.panelBusy = true
 	u.panelFeedback("", false)
@@ -239,18 +241,75 @@ func (u *nativeUI) drawArchives(w, h int) {
 		u.archiveNotice(x, 78, width, 100)
 		return
 	}
-	u.text(left, 7, right-left-108, 28, -17, u.c.ink, card.Player.Name)
-	u.monoText(left, 34, right-left-108, 22, 11, u.c.muted, "ID "+v.id+"  ·  更新于 "+archiveUpdated(v.data.Updated))
-	if !u.panelBusy {
-		u.button("archiveDelete", "删除档案", right-90, 15, 90, 34, "danger", func() {
-			u.timer(archiveTimer, 0)
-			v.confirming = true
-			u.redraw()
-		})
+	u.text(left, 7, right-left-218, 28, -17, u.c.ink, card.Player.Name)
+	ready := !u.panelBusy && !u.panelIssue
+	sub := "ID " + v.id
+	if ready {
+		sub += "  ·  更新于 " + archiveUpdated(v.data.Updated)
 	}
-	u.drawArchiveCard(x, 74, width, card)
+	u.monoText(left, 34, right-left-218, 22, 11, u.c.muted, sub)
+	u.drawArchiveSeason(right-208, 15)
 	u.drawArchiveFilters(x, 202, width)
+	if !ready {
+		// Keep the native search edit and season picker usable during a read.
+		// The previous season's stats must not appear under the new label.
+		u.archiveNotice(x, 74, width, 116)
+		return
+	}
+	u.button("archiveDelete", "删除档案", right-90, 15, 90, 34, "danger", func() {
+		u.timer(archiveTimer, 0)
+		v.confirming = true
+		u.redraw()
+	})
+	u.drawArchiveCard(x, 74, width, card)
 	u.drawArchiveRows(x, 247, width, h-300)
+}
+
+func archiveSeasonName(season string) string {
+	if season == "" {
+		return "未标赛季"
+	}
+	return dashen.SeasonLabel(season)
+}
+
+func (u *nativeUI) drawArchiveSeason(x, y int) {
+	v := &u.records
+	if len(v.data.Seasons) == 0 && v.season == "" {
+		u.button("archiveSeason", "全部赛季", x, y, 108, 34, "soft", nil)
+		return
+	}
+	label := "全部赛季"
+	if v.season != "" {
+		label = "赛季 " + dashen.SeasonLabel(v.season)
+	}
+	u.button("archiveSeason", label+"  ▾", x, y, 108, 34, "active", func() {
+		panel, player := u.panelID, v.id
+		ids := append([]string{""}, v.data.Seasons...)
+		options := make([]string, len(ids))
+		for i, season := range ids {
+			options[i] = "全部赛季"
+			if season != "" {
+				options[i] = dashen.SeasonLabel(season)
+			}
+			if season == v.season {
+				options[i] += "  ✓"
+			}
+		}
+		u.popup(options, func(i int) {
+			if u.panelID == panel && v.id == player && i >= 0 && i < len(ids) {
+				u.selectArchiveSeason(ids[i])
+			}
+		})
+	})
+}
+
+func (u *nativeUI) selectArchiveSeason(season string) {
+	v := &u.records
+	if v.season == season || v.confirming || v.deleting || (season != "" && !slices.Contains(v.data.Seasons, season)) {
+		return
+	}
+	v.season = season
+	u.searchArchives()
 }
 
 func (u *nativeUI) archiveNotice(x, y, w, h int) {
@@ -329,7 +388,19 @@ func (u *nativeUI) drawArchiveList(x, y, w, h int) {
 func (u *nativeUI) drawArchiveCard(x, y, w int, p dashen.Profile) {
 	u.card(x, y, w, 116, 10, true)
 	u.box(x+14, y+11, 3, 13, 2, u.c.accent)
-	u.text(x+23, y+4, 140, 28, -14, u.c.ink, "已存竞技资料")
+	title := "上次默认查询的竞技统计"
+	if u.records.season != "" {
+		title = dashen.SeasonLabel(u.records.season) + " · 竞技资料"
+	}
+	u.text(x+23, y+4, 186, 28, -14, u.c.ink, title)
+	if p.Season != u.records.season || (p.Games == "" && p.Win == "" && len(p.Roles) == 0 && len(p.Heroes) == 0) {
+		message := "尚未保存默认查询的竞技统计"
+		if u.records.season != "" {
+			message = dashen.SeasonLabel(u.records.season) + " 暂无已存竞技统计"
+		}
+		u.center(x+14, y+36, w-28, 48, 14, u.c.muted, message)
+		return
+	}
 	meta := []string{}
 	if p.Title != "" {
 		meta = append(meta, p.Title)
@@ -341,7 +412,7 @@ func (u *nativeUI) drawArchiveCard(x, y, w int, p dashen.Profile) {
 		meta = append(meta, p.Hours+" 小时")
 	}
 	meta = append(meta, fmtInt(p.Games)+" 场", "胜率 "+fmtPct(p.Win))
-	u.monoRight(x+156, y+4, w-172, 28, 12, u.c.muted, strings.Join(meta, " · "))
+	u.monoRight(x+214, y+4, w-230, 28, 12, u.c.muted, strings.Join(meta, " · "))
 	gap := 8
 	cw := (w - 28 - 2*gap) / 3
 	for i, r := range rolesOf(&p) {
@@ -412,7 +483,7 @@ func (u *nativeUI) drawArchiveFilters(x, y, w int) {
 		}
 	}
 	u.button("archiveReset", "重置", x+w-50, y, 50, 34, "link", func() {
-		v.mode, v.role = "", ""
+		v.mode, v.role, v.season = "", "", ""
 		u.setValue("archiveMatch", "")
 		u.searchArchives()
 	})
@@ -420,13 +491,9 @@ func (u *nativeUI) drawArchiveFilters(x, y, w int) {
 
 func (u *nativeUI) drawArchiveRows(x, y, w, h int) {
 	v := &u.records
-	if u.panelBusy || u.panelIssue {
-		u.archiveNotice(x, y, w, h)
-		return
-	}
 	page := v.data
 	col := [...]int{0, 112, 216 + (w-640)/4, w - 388, w - 290, w - 211, w - 138, w - 68, w}
-	headers := []string{"时间 / 模式", "地图 / 英雄", "", "击 / 助 / 死", "最后一击", "伤害", "治疗", "抵挡"}
+	headers := []string{"时间 / 赛季 / 模式", "地图 / 英雄", "", "击 / 助 / 死", "最后一击", "伤害", "治疗", "抵挡"}
 	u.borderBox(x, y, w-6, 26, 6, u.c.soft, u.c.divider)
 	for i, label := range headers {
 		if i < 3 {
@@ -444,7 +511,11 @@ func (u *nativeUI) drawArchiveRows(x, y, w, h int) {
 	}
 	y, h = y+28, h-28
 	if len(page.Matches) == 0 {
-		u.center(x, y, w, h, 14, u.c.muted, "没有匹配的已存对局")
+		message := "没有匹配的已存对局"
+		if v.season != "" {
+			message = dashen.SeasonLabel(v.season) + " 没有符合条件的已存对局"
+		}
+		u.center(x, y, w, h, 14, u.c.muted, message)
 	}
 	const rh = 48
 	total := len(page.Matches) * rh
@@ -458,7 +529,8 @@ func (u *nativeUI) drawArchiveRows(x, y, w, h int) {
 	for _, m := range page.Matches {
 		rowY := yy
 		open := v.expanded == m.ID
-		hint := miniMatchHint(m.Match, m.Mode)
+		season := archiveSeasonName(m.Season)
+		hint := season + " · " + miniMatchHint(m.Match, m.Mode)
 		hot := u.hit("savedMatch-"+m.ID, hint, x, yy, w-6, rh, func() {
 			if v.expanded == m.ID {
 				v.expanded = ""
@@ -470,7 +542,7 @@ func (u *nativeUI) drawArchiveRows(x, y, w, h int) {
 		})
 		u.outcomeRow(x, yy, w-6, rh, m.Result, hot || open)
 		u.monoText(x+11, yy+4, 100, 20, 11, u.c.ink, matchDate(m.Begin))
-		u.text(x+11, yy+24, 100, 19, 11, u.c.muted, modeLabel(m.Mode))
+		u.text(x+11, yy+24, 100, 19, 11, u.c.muted, season+" · "+modeLabel(m.Mode))
 		u.text(x+120, yy+4, col[2]-124, 20, -13, u.c.ink, dash(m.Map))
 		u.text(x+120, yy+24, col[2]-124, 19, 11, u.c.muted, dash(m.Hero))
 		u.drawRole(m.RoleType, x+col[2], yy+9, 27)

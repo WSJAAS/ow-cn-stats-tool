@@ -97,7 +97,12 @@ func (u *nativeUI) drawMiniPlayer(w, h int, f miniFrame) int {
 		height = 44
 	}
 	center := topY + height/2
-	nameW := w - 160
+	nameW := w - 230
+	var selectSeason func()
+	if !u.previewing {
+		selectSeason = u.openSeasons
+	}
+	u.button("miniSeason", dashen.SeasonLabel(u.season())+" ▾", w-216, center-12, 66, 24, "active", selectSeason)
 	nameH := height
 	if p.Note != "" {
 		nameH = height/2 + 2
@@ -259,7 +264,7 @@ func (u *nativeUI) drawMiniRecent(w, y, h int, rows []dashen.Match, f miniFrame)
 	if len(rows) == miniMatchCount {
 		return
 	}
-	text := "暂无" + modeLabel(u.targetMode()) + "对局"
+	text := dashen.SeasonLabel(u.season()) + "暂无" + modeLabel(u.targetMode()) + "对局"
 	switch {
 	case busy || u.miniSearching:
 		text = "正在读取" + modeLabel(u.targetMode()) + "对局…"
@@ -335,7 +340,7 @@ func (u *nativeUI) miniSummary() string {
 	if u.miniRole == "" {
 		scope = "全部位置"
 	}
-	parts := []string{u.profile.Player.Name + " · " + modeLabel(u.mode) + " · " + scope}
+	parts := []string{u.profile.Player.Name + " · " + dashen.SeasonLabel(u.season()) + " · " + modeLabel(u.mode) + " · " + scope}
 	if u.mode == "sport" {
 		var ranks []string
 		for i, key := range roleKeys {

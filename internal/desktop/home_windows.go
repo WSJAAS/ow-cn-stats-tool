@@ -356,6 +356,9 @@ func rolesOf(p *dashen.Profile) (out [3]dashen.Role) {
 	for i := range out {
 		if out[i].Current == "" {
 			out[i].Current = "未定级"
+			if p.Season != "" && out[i].Key == "" {
+				out[i].Current = "暂无数据"
+			}
 		}
 	}
 	return out
@@ -431,7 +434,18 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 
 	// Header strip with tactical tick + anti-aliased Win-rate Donut Ring.
 	u.box(x+14, y+12, 3, 14, 2, u.c.accent)
-	u.text(x+23, y+4, 150, 30, -15, u.c.ink, "本赛季竞技")
+	var selectSeason func()
+	if !u.previewing {
+		selectSeason = u.openSeasons
+	}
+	u.button("season", dashen.SeasonLabel(profile.Season)+"  ▾", x+24, y+5, 94, 28, "active", selectSeason)
+	subtitle := "竞技概览"
+	if u.targetSeason() != profile.Season {
+		subtitle = "正在读取 " + dashen.SeasonLabel(u.targetSeason()) + "…"
+	} else if profile.Season != "" && profile.Games == "" && len(profile.Roles) == 0 {
+		subtitle = "暂无该赛季的竞技统计"
+	}
+	u.text(x+128, y+4, w-326, 30, -14, u.c.ink, subtitle)
 	if profile.Games != "" || profile.Win != "" {
 		winVal := statNumber(profile.Win)
 		ringCol := u.c.accent
@@ -551,7 +565,7 @@ func (u *nativeUI) copySummary() {
 	for i, r := range rolesOf(p) {
 		ranks = append(ranks, roleNames[i]+" "+r.Current)
 	}
-	s := p.Player.Name + " · 国服竞技\n" + strings.Join(ranks, "  /  ") + "\n胜率 " + fmtPct(p.Win) + " · " + fmtInt(p.Games) + " 场"
+	s := p.Player.Name + " · 国服竞技 · " + dashen.SeasonLabel(p.Season) + "\n" + strings.Join(ranks, "  /  ") + "\n胜率 " + fmtPct(p.Win) + " · " + fmtInt(p.Games) + " 场"
 	if u.copyText(s) {
 		u.toast("已复制战绩摘要")
 	} else {

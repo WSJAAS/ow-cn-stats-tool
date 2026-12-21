@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"ow-cn-stats-tool/internal/config"
+	"ow-cn-stats-tool/internal/dashen"
 )
 
 func (u *nativeUI) openAI() { u.openPanel("ai") }
@@ -35,7 +36,7 @@ func (u *nativeUI) aiSelection() (string, []int) {
 		scope = "筛选后 "
 	}
 	return fmt.Sprintf("%s  ·  %s  ·  第 %d 页  ·  %s%d 场",
-		aiCell(u.profile.Player.Name), modeLabel(u.mode), u.page, scope, len(indices)), indices
+		aiCell(u.profile.Player.Name), dashen.SeasonLabel(u.season())+" "+modeLabel(u.mode), u.page, scope, len(indices)), indices
 }
 
 // Only copy the visible player's own statistics. Never serialize a profile,
@@ -48,7 +49,7 @@ func (u *nativeUI) aiReport() string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "守望先锋国服  ·  %s\r\n", title)
 	if u.mode == "sport" {
-		fmt.Fprintf(&out, "本赛季竞技  %s 场  胜率 %s\r\n", fmtInt(u.profile.Games), fmtPct(u.profile.Win))
+		fmt.Fprintf(&out, "%s竞技  %s 场  胜率 %s\r\n", dashen.SeasonLabel(u.season()), fmtInt(u.profile.Games), fmtPct(u.profile.Win))
 		for i, role := range rolesOf(u.profile) {
 			if role.Key != "" {
 				fmt.Fprintf(&out, "%s  %s  %s 场  胜率 %s  KDA %s\r\n",

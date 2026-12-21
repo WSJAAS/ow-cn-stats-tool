@@ -49,7 +49,7 @@ func (u *nativeUI) edit(id, initial, placeholder string, x, y, w, h int, secret 
 		}
 		e = &editControl{h: handle}
 		u.edits[id] = e
-		limit := map[string]uintptr{"query": 4096, "role": 20, "token": 16384, "note": 64, "keyMain": 28, "keyMini": 28, "archiveName": 128, "archiveMatch": 128}[id]
+		limit := map[string]uintptr{"query": 4096, "role": 20, "token": 16384, "note": 64, "keyMain": 28, "keyMini": 28, "archiveName": 128, "archiveMatch": 128, "seasonID": 16}[id]
 		sendMessage.Call(handle, 0xc5, limit, 0)
 		comctl.NewProc("SetWindowSubclass").Call(handle, editCallback, 1, 0)
 	}

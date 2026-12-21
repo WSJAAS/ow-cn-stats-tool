@@ -9,7 +9,14 @@ import (
 )
 
 func (c *Client) Profile(ctx context.Context, id, name string, refresh bool) (Profile, error) {
+	return c.ProfileForSeason(ctx, id, name, "", refresh)
+}
+
+func (c *Client) ProfileForSeason(ctx context.Context, id, name, season string, refresh bool) (Profile, error) {
 	var empty Profile
+	if !ValidSeason(season) {
+		return empty, ErrFormat
+	}
 	var search object
 	if c.token(id) == "" {
 		if !strings.Contains(name, "#") {
@@ -30,7 +37,7 @@ func (c *Client) Profile(ctx context.Context, id, name string, refresh bool) (Pr
 		}
 		c.remember(search)
 	}
-	card, err := asObject(c.customer(ctx, id, "queryCard", url.Values{}, refresh))
+	card, err := asObject(c.customer(ctx, id, "queryCard", "", url.Values{}, refresh))
 	if err != nil {
 		return empty, err
 	}
@@ -38,7 +45,7 @@ func (c *Client) Profile(ctx context.Context, id, name string, refresh bool) (Pr
 		return empty, ErrPlayer
 	}
 	c.remember(card)
-	return c.withSummary(ctx, card, id, name, refresh)
+	return c.withSummary(ctx, card, id, name, season, refresh)
 }
 
 func (c *Client) HasPlayer(id string) bool { return c.token(id) != "" }
@@ -46,6 +53,13 @@ func (c *Client) HasPlayer(id string) bool { return c.token(id) != "" }
 // Self asks the account endpoint for the selected role's own identity.
 // This endpoint supplies its own customer token even when search is empty.
 func (c *Client) Self(ctx context.Context, refresh bool) (Profile, error) {
+	return c.SelfForSeason(ctx, "", refresh)
+}
+
+func (c *Client) SelfForSeason(ctx context.Context, season string, refresh bool) (Profile, error) {
+	if !ValidSeason(season) {
+		return Profile{}, ErrFormat
+	}
 	q := url.Values{"roleId": {c.cred.Role}, "token": {c.cred.Token}, "dts": {dts}, "server": {"1"}}
 	card, err := asObject(c.request(ctx, "queryCard", q, nil, refresh))
 	if err != nil {
@@ -56,15 +70,16 @@ func (c *Client) Self(ctx context.Context, refresh bool) (Profile, error) {
 		return Profile{}, ErrFormat
 	}
 	c.remember(card)
-	return c.withSummary(ctx, card, p.ID, c.cred.Name, refresh)
+	return c.withSummary(ctx, card, p.ID, c.cred.Name, season, refresh)
 }
 
-func (c *Client) withSummary(ctx context.Context, card object, id, name string, refresh bool) (Profile, error) {
-	count, err := asObject(c.customer(ctx, id, "queryCountInfo", url.Values{"gameMode": {"sport"}}, refresh))
+func (c *Client) withSummary(ctx context.Context, card object, id, name, season string, refresh bool) (Profile, error) {
+	count, err := asObject(c.customer(ctx, id, "queryCountInfo", season, url.Values{"gameMode": {"sport"}}, refresh))
 	if err == ErrExpired || err == ErrNetwork || err == ErrBusy {
 		return Profile{}, err
 	}
 	profile := c.catalog.summary(card, count)
+	profile.Season = season
 	profile.Player.ID = id
 	if profile.Player.Name == "" {
 		profile.Player.Name = name
@@ -72,16 +87,25 @@ func (c *Client) withSummary(ctx context.Context, card object, id, name string, 
 	if profile.Player.Name == "" {
 		return Profile{}, ErrPlayer
 	}
-	if err != nil {
+	// A known player need not have played in the selected season.
+	if err != nil && (season == "" || err != ErrEmpty) {
 		profile.Warning = err.Error()
 	}
 	return profile, nil
 }
+
 func (c *Client) Matches(ctx context.Context, id, mode string, page int, refresh bool) ([]Match, error) {
-	if (mode != "sport" && mode != "leisure") || page < 1 || page > 1000 {
+	return c.MatchesForSeason(ctx, id, mode, "", page, refresh)
+}
+
+func (c *Client) MatchesForSeason(ctx context.Context, id, mode, season string, page int, refresh bool) ([]Match, error) {
+	if !ValidSeason(season) || (mode != "sport" && mode != "leisure") || page < 1 || page > 1000 {
 		return nil, ErrFormat
 	}
-	raw, err := c.customer(ctx, id, "queryMatchList", url.Values{"gameMode": {mode}, "page": {strconv.Itoa(page)}}, refresh)
+	raw, err := c.customer(ctx, id, "queryMatchList", season, url.Values{"gameMode": {mode}, "page": {strconv.Itoa(page)}}, refresh)
+	if season != "" && err == ErrEmpty {
+		return []Match{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +116,9 @@ func (c *Client) Matches(ctx context.Context, id, mode string, page int, refresh
 	rows := make([]Match, 0, len(items))
 	for _, v := range items {
 		if o, ok := v.(map[string]any); ok && belongsToMode(object(o).str("gameMode"), mode) {
-			rows = append(rows, c.catalog.match(o))
+			match := c.catalog.match(o)
+			match.Season = season
+			rows = append(rows, match)
 		}
 	}
 	return rows, nil
@@ -113,11 +139,11 @@ func belongsToMode(label, requested string) bool {
 	return true
 }
 
-func (c *Client) matchInfo(ctx context.Context, id, matchID string, refresh bool) (object, error) {
-	if matchID == "" || len(matchID) > 128 {
+func (c *Client) matchInfo(ctx context.Context, id, matchID, season string, refresh bool) (object, error) {
+	if !ValidSeason(season) || matchID == "" || len(matchID) > 128 {
 		return nil, ErrFormat
 	}
-	return asObject(c.customer(ctx, id, "queryMatchInfo", url.Values{"matchId": {matchID}}, refresh))
+	return asObject(c.customer(ctx, id, "queryMatchInfo", season, url.Values{"matchId": {matchID}}, refresh))
 }
 
 type RowStats struct {
@@ -127,7 +153,11 @@ type RowStats struct {
 
 // A list read shares the match cache without adding the roster to the player index.
 func (c *Client) MatchRow(ctx context.Context, id, matchID string, refresh bool) (RowStats, error) {
-	data, err := c.matchInfo(ctx, id, matchID, refresh)
+	return c.MatchRowForSeason(ctx, id, matchID, "", refresh)
+}
+
+func (c *Client) MatchRowForSeason(ctx context.Context, id, matchID, season string, refresh bool) (RowStats, error) {
+	data, err := c.matchInfo(ctx, id, matchID, season, refresh)
 	if err != nil {
 		return RowStats{}, err
 	}
@@ -150,7 +180,11 @@ func (c *Client) MatchRow(ctx context.Context, id, matchID string, refresh bool)
 }
 
 func (c *Client) Detail(ctx context.Context, id, matchID string, refresh bool) (Detail, error) {
-	data, e := c.matchInfo(ctx, id, matchID, refresh)
+	return c.DetailForSeason(ctx, id, matchID, "", refresh)
+}
+
+func (c *Client) DetailForSeason(ctx context.Context, id, matchID, season string, refresh bool) (Detail, error) {
+	data, e := c.matchInfo(ctx, id, matchID, season, refresh)
 	if e != nil {
 		return Detail{}, e
 	}
@@ -171,6 +205,7 @@ func (c *Client) Detail(ctx context.Context, id, matchID string, refresh bool) (
 		EnemyBans: bans("enemyBanHeroGuids"),
 	}
 	d.ID = matchID
+	d.Season = season
 	if len(d.Team)+len(d.Enemy) == 0 {
 		return Detail{}, ErrEmpty
 	}

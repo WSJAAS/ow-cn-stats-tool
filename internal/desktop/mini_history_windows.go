@@ -120,7 +120,7 @@ func (u *nativeUI) fillMiniMatches() {
 		return
 	}
 	u.miniSearching = true
-	p := api.Input{ID: u.profile.Player.ID, Mode: u.mode, Page: page, Refresh: u.recentRefresh != nil}
+	p := api.Input{ID: u.profile.Player.ID, Mode: u.mode, Season: u.season(), Page: page, Refresh: u.recentRefresh != nil}
 	u.fetchReport(&u.miniReq, "matches", p, func(data any, err error) {
 		u.miniSearching = false
 		if err != nil {

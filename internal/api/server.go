@@ -27,6 +27,7 @@ type input struct {
 	Note     string
 	Favorite bool
 	Mode     string
+	Season   string
 	Page     int
 	Match    string
 	Refresh  bool
@@ -121,6 +122,9 @@ func failure(w http.ResponseWriter, code int, reason string) {
 }
 
 func (s *Server) route(ctx context.Context, route string, p input) (any, error) {
+	if !dashen.ValidSeason(p.Season) {
+		return nil, errInput
+	}
 	switch route {
 	case "archives", "archive-read", "archive-delete", "archives-clear":
 		return s.archives.local(ctx, route, p)
@@ -260,7 +264,7 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 		var profile dashen.Profile
 		if p.Self || owner != "" && p.ID == owner || ownName != "" && strings.EqualFold(p.Name, ownName) {
 			p.Self = true
-			profile, err = client.Self(ctx, p.Refresh)
+			profile, err = client.SelfForSeason(ctx, p.Season, p.Refresh)
 		} else {
 			if p.ID != "" && owner != "" && !client.HasPlayer(p.ID) {
 				if match := s.db.SharedMatch(owner, p.ID); match != "" {
@@ -271,18 +275,18 @@ func (s *Server) online(ctx context.Context, route string, p input) (any, error)
 				}
 			}
 			if err == nil {
-				profile, err = client.Profile(ctx, p.ID, p.Name, p.Refresh)
+				profile, err = client.ProfileForSeason(ctx, p.ID, p.Name, p.Season, p.Refresh)
 			}
 		}
 		remember = []store.Player{profile.Player}
 		result = &profile
 	case "matches":
-		result, err = client.Matches(ctx, p.ID, p.Mode, p.Page, p.Refresh)
+		result, err = client.MatchesForSeason(ctx, p.ID, p.Mode, p.Season, p.Page, p.Refresh)
 	case "match-row":
-		result, err = client.MatchRow(ctx, p.ID, p.Match, p.Refresh)
+		result, err = client.MatchRowForSeason(ctx, p.ID, p.Match, p.Season, p.Refresh)
 	case "detail":
 		var detail dashen.Detail
-		detail, err = client.Detail(ctx, p.ID, p.Match, p.Refresh)
+		detail, err = client.DetailForSeason(ctx, p.ID, p.Match, p.Season, p.Refresh)
 		for _, team := range [][]dashen.Participant{detail.Team, detail.Enemy} {
 			for i := range team {
 				team[i].IsMe = owner != "" && team[i].ID == owner

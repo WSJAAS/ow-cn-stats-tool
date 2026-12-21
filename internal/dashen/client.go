@@ -241,13 +241,13 @@ func (c *Client) remember(v object) {
 	c.tokens[id] = token
 }
 func (c *Client) token(id string) string { c.mu.Lock(); defer c.mu.Unlock(); return c.tokens[id] }
-func (c *Client) customer(ctx context.Context, id, path string, params url.Values, refresh bool) (any, error) {
+func (c *Client) customer(ctx context.Context, id, path, season string, params url.Values, refresh bool) (any, error) {
 	token := c.token(id)
 	if token == "" {
 		return nil, ErrPlayer
 	}
 	params.Set("token", token)
-	params.Set("season", "")
+	params.Set("season", season)
 	return c.request(ctx, "customer/"+path, params, nil, refresh)
 }
 func asObject(v any, err error) (object, error) {

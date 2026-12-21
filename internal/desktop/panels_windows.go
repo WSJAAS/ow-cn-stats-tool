@@ -107,6 +107,8 @@ func (u *nativeUI) submitPanel() {
 		return
 	}
 	switch u.panel {
+	case "season":
+		u.submitSeason()
 	case "settings":
 		p := u.draft
 		p.MainKey, p.MiniKey = strings.TrimSpace(u.value("keyMain")), strings.TrimSpace(u.value("keyMini"))
@@ -221,6 +223,8 @@ func (u *nativeUI) drawPanel(w, h int) {
 	var title string
 	var width, height int
 	switch u.panel {
+	case "season":
+		title, width, height = "选择赛季", 580, 384
 	case "ai":
 		title, width, height = "AI 战绩助手", 720, 460
 	case "settings":
@@ -263,6 +267,8 @@ func (u *nativeUI) drawPanel(w, h int) {
 	u.hairline(x, y+42, width, 1, u.c.divider)
 	y, height = y+52, height-52
 	switch u.panel {
+	case "season":
+		u.drawSeasons(x, y, width, height)
 	case "ai":
 		u.drawAI(x, y, width, height)
 	case "settings":

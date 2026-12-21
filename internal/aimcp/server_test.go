@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,7 +44,7 @@ func TestFraming(t *testing.T) {
 			t.Errorf("reply %d: %s", i, line)
 		}
 	}
-	if strings.Count(lines[4], `"readOnlyHint":true`) != 2 || !strings.Contains(lines[4], "search_players") || !strings.Contains(lines[4], "read_matches") {
+	if strings.Count(lines[4], `"readOnlyHint":true`) != 2 || !strings.Contains(lines[4], "search_players") || !strings.Contains(lines[4], "read_matches") || !strings.Contains(lines[4], `"season":`) {
 		t.Fatal(lines[4])
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
@@ -137,6 +138,10 @@ func TestArchiveTools(t *testing.T) {
 	for _, params := range []string{`{}`, `{"playerId":"9"}`, `{"playerId":"../"}`, `{"playerId":"12345","page":0}`, `{"playerId":"12345","page":1.5}`, `{"playerId":"12345","role":"all"}`, `{"playerId":"12345","mode":"*"}`} {
 		call("read_matches", params, true)
 	}
+	for _, season := range []string{`""`, `null`, `25`, `"025"`, `"S25"`, `" 25"`, `"14"`, `"1000"`} {
+		call("read_matches", `{"playerId":"12345","season":`+season+`}`, true)
+	}
+	call("search_players", `{"query":"12345","season":"25"}`, true)
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("archive changed", err)
@@ -146,8 +151,72 @@ func TestArchiveTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("read_matches", `{"playerId":"12345"}`, true)
+	call("read_matches", `{"playerId":"12345","season":"25"}`, true)
 	if err := os.WriteFile(settings, []byte(`{"allowAI":true,`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	call("search_players", find, true)
+}
+
+func TestReadMatchesBySeason(t *testing.T) {
+	dir := t.TempDir()
+	prefs := config.Default()
+	prefs.AllowAI = true
+	if err := config.Save(filepath.Join(dir, "settings.json"), prefs); err != nil {
+		t.Fatal(err)
+	}
+	db, err := archive.Open(filepath.Join(dir, "profiles.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := session{dir: dir}
+	for _, tc := range []struct{ season, games string }{{"", "43"}, {"25", "17"}, {"24", "10"}} {
+		p := dashen.Profile{Player: store.Player{ID: "100", Name: "北岸#1234", Note: "PRIVATE"}, Season: tc.season, Games: tc.games}
+		rows := []dashen.Match{{ID: "m" + tc.season, Season: tc.season, RoleType: "tank", Map: "漓江塔"}}
+		if err := db.SaveSnapshot(p, "sport", rows, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.SaveMatches("100", "leisure", []dashen.Match{{ID: "other", Season: "25", RoleType: "healer"}}); err != nil {
+		t.Fatal(err)
+	}
+	type page struct {
+		Season  string
+		Seasons []string
+		Profile struct{ Season, Games string }
+		Total   int
+		Matches []struct{ ID, Season string }
+	}
+	read := func(args object) page {
+		t.Helper()
+		result := s.call("read_matches", args)
+		text := result["content"].([]object)[0]["text"].(string)
+		var data page
+		if result["isError"] != false || strings.Contains(text, "PRIVATE") || json.Unmarshal([]byte(text), &data) != nil {
+			t.Fatal(text)
+		}
+		return data
+	}
+	all := read(object{"playerId": "100"})
+	if all.Season != "" || all.Profile.Games != "43" ||
+		!slices.Equal(all.Seasons, []string{"25", "24"}) || all.Total != 4 || len(all.Matches) != 4 {
+		t.Fatal(all)
+	}
+	known := map[string]string{"m": "", "m25": "25", "m24": "24", "other": "25"}
+	for _, m := range all.Matches {
+		if want, ok := known[m.ID]; !ok || m.Season != want {
+			t.Fatal(m)
+		}
+		delete(known, m.ID)
+	}
+	selected := read(object{"playerId": "100", "season": "25", "mode": "sport", "role": "tank", "query": "漓江"})
+	if selected.Season != "25" || selected.Profile.Season != "25" || selected.Profile.Games != "17" ||
+		selected.Total != 1 || len(selected.Matches) != 1 || selected.Matches[0].ID != "m25" {
+		t.Fatal(selected)
+	}
+	empty := read(object{"playerId": "100", "season": "15"})
+	if empty.Total != 0 || len(empty.Matches) != 0 || empty.Profile.Games != "" {
+		t.Fatal(empty)
+	}
 }

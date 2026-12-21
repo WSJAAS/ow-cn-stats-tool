@@ -19,8 +19,11 @@ func TestArchiveRejectsDamagedFiles(t *testing.T) {
 	for name, damage := range map[string]string{
 		"plain-text":      "",
 		"truncated":       "",
-		"future":          "PRAGMA user_version=2",
+		"future":          "PRAGMA user_version=3",
 		"missing-table":   "DROP TABLE roles",
+		"missing-season":  "DROP TABLE season_stats",
+		"orphan-season":   "INSERT INTO season_stats VALUES('missing','25','0','0')",
+		"missing-scope":   "ALTER TABLE matches DROP COLUMN seen_default",
 		"missing-column":  "ALTER TABLE matches DROP COLUMN received",
 		"missing-cascade": "DROP TABLE heroes; CREATE TABLE heroes(player_id TEXT NOT NULL,slot INTEGER NOT NULL,name TEXT NOT NULL,games TEXT NOT NULL,win TEXT NOT NULL, PRIMARY KEY(player_id,slot)) STRICT",
 		"orphan-role":     "DELETE FROM heroes; DELETE FROM matches; DELETE FROM profiles WHERE player_id='me'",
@@ -104,7 +107,7 @@ func TestArchiveDeleteOrphansWhileOpen(t *testing.T) {
 
 func TestArchiveIntegritySeeksByPlayer(t *testing.T) {
 	db := openTest(t, ":memory:")
-	for _, table := range []string{"roles", "heroes", "matches"} {
+	for _, table := range []string{"roles", "heroes", "matches", "season_stats", "season_roles", "season_heroes"} {
 		rows, err := db.conn.Query("EXPLAIN QUERY PLAN " + orphanQuery(table))
 		check(t, err)
 		defer rows.Close()

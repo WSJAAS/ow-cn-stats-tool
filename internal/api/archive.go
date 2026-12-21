@@ -67,7 +67,13 @@ func (s *Server) ReportPreviewCurrent(ctx context.Context) bool {
 // authoritative online page. Only the initial self request (empty id) may
 // use the ID from a previous session with this exact credential.
 func (s *Server) ReportPreview(ctx context.Context, id, mode string) (archive.Page, bool) {
-	if mode != "sport" && mode != "leisure" || ctx.Err() != nil {
+	return s.ReportPreviewForSeason(ctx, id, mode, "")
+}
+
+// An unnumbered preview uses only games previously returned by the default
+// query. The offline archive's "all seasons" view is deliberately broader.
+func (s *Server) ReportPreviewForSeason(ctx context.Context, id, mode, season string) (archive.Page, bool) {
+	if !dashen.ValidSeason(season) || mode != "sport" && mode != "leisure" || ctx.Err() != nil {
 		return archive.Page{}, false
 	}
 	a := &s.archives
@@ -89,7 +95,7 @@ func (s *Server) ReportPreview(ctx context.Context, id, mode string) (archive.Pa
 		a.mu.Unlock()
 		return archive.Page{}, false
 	}
-	page, err := a.db.Read(owner, mode, "", "", 1)
+	page, err := a.db.ReadSeason(owner, mode, "", "", 1, season)
 	a.mu.Unlock()
 	s.mu.Lock()
 	valid := err == nil && ctx.Err() == nil && stamp == a.generation.Load() &&
@@ -190,6 +196,8 @@ func (a *archiveState) local(ctx context.Context, route string, p input) (any, e
 	var err error
 	if route == "archives" {
 		data, err = a.db.List(p.Name)
+	} else if p.Season != "" {
+		data, err = a.db.ReadSeason(p.ID, p.Mode, p.Role, p.Name, max(1, p.Page), p.Season)
 	} else {
 		data, err = a.db.Read(p.ID, p.Mode, p.Role, p.Name, max(1, p.Page))
 	}
