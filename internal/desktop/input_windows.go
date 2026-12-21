@@ -49,7 +49,7 @@ func (u *nativeUI) edit(id, initial, placeholder string, x, y, w, h int, secret 
 		}
 		e = &editControl{h: handle}
 		u.edits[id] = e
-		limit := map[string]uintptr{"query": 4096, "role": 20, "token": 16384, "note": 64, "keyMain": 28, "keyMini": 28, "archiveName": 128, "archiveMatch": 128, "seasonID": 16}[id]
+		limit := map[string]uintptr{"query": 4096, "role": 20, "token": 16384, "note": 64, "keyMain": 28, "keyMini": 28, "archiveName": 128, "archiveMatch": 128, "seasonID": 16, "patchQuery": 64}[id]
 		sendMessage.Call(handle, 0xc5, limit, 0)
 		comctl.NewProc("SetWindowSubclass").Call(handle, editCallback, 1, 0)
 	}
@@ -357,6 +357,13 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		setBrushColor.Call(w, uintptr(u.c.inputBg))
 		return first(stockObject.Call(18)), true
 	case 0x111:
+		if u.panel == "patches" && w>>16 == 0x300 {
+			if e := u.edits["patchQuery"]; e != nil && e.h == l {
+				u.patches.query = u.value("patchQuery")
+				u.scrollPanel = 0
+				u.redraw()
+			}
+		}
 		if u.panel == "archives" && w>>16 == 0x300 {
 			if e := u.edits[u.records.editID()]; e != nil && e.h == l {
 				u.timer(archiveTimer, 200)

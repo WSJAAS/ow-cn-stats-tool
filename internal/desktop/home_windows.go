@@ -18,6 +18,8 @@ import (
 func (u *nativeUI) layout(w, h int) {
 	u.maxScroll, u.railWidth = 0, 0
 	switch {
+	case u.panel == "patches":
+		u.drawPatches(w, h)
 	case u.panel == "gallery":
 		u.drawGallery(w, h)
 	case u.panel == "archives":
@@ -125,7 +127,6 @@ func (u *nativeUI) layout(w, h int) {
 				u.savePrefs(func(p *config.Settings) { p.Collapsed = !p.Collapsed }, nil)
 			})
 		}
-		u.logo(brand, 14, 30)
 		actionW, themeW := 56, 66
 		start := max(brand+126, rail+pad)
 		theme := map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[u.a.prefs.Theme]
@@ -137,7 +138,14 @@ func (u *nativeUI) layout(w, h int) {
 		} else {
 			u.text(brand+38, 0, 88, top, -17, u.c.ink, productTitle)
 		}
-		actions := w - windowActionsWidth - 10 - 4*actionW - themeW - 40
+		actions := w - windowActionsWidth - 10 - 5*actionW - themeW - 40
+		if actions-start < 138 {
+			// Keep the input and its clear control usable on narrow screens
+			// even with both the history back button and the sidebar menu.
+			start = brand + 2
+		} else {
+			u.logo(brand, 14, 30)
+		}
 		end := min(actions-10, start+620)
 		hint := "战网名#编号"
 		if end-start > 316 {
@@ -166,13 +174,14 @@ func (u *nativeUI) layout(w, h int) {
 			u.button(id, label, actions+i*actionW, 13, actionW, 32, style, fn)
 		}
 		button(0, "archives", "档案", false, u.openArchives)
-		button(1, "mini", "小窗", false, func() { u.a.show(true) })
+		button(1, "patches", "补丁", false, u.openPatches)
+		button(2, "mini", "小窗", false, func() { u.a.show(true) })
 		pin := "置顶"
 		if u.a.pin {
 			pin = "已置顶"
 		}
-		button(2, "pin", pin, u.a.pin, func() { u.a.pin = !u.a.pin; u.a.applyTop(); u.redraw() })
-		themeX := actions + 3*actionW
+		button(3, "pin", pin, u.a.pin, func() { u.a.pin = !u.a.pin; u.a.applyTop(); u.redraw() })
+		themeX := actions + 4*actionW
 		u.button("theme", theme, themeX, 13, themeW, 32, "plain", u.cycleTheme)
 		u.button("ai", "AI", themeX+themeW, 13, 40, 32, "plain", u.openAI)
 		u.button("settings", "设置", themeX+themeW+40, 13, actionW, 32, "plain", u.openSettings)

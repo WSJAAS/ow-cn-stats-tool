@@ -68,7 +68,7 @@ type App struct {
 	prefs                                     config.Settings
 	activeKeys                                [2]string
 	backend                                   *api.Server
-	updateTransport                           http.RoundTripper
+	publicTransport                           http.RoundTripper
 	queue                                     chan func()
 	done                                      chan struct{}
 	onReady                                   func()
@@ -125,7 +125,7 @@ func (a *App) run(content windowContent, tr http.RoundTripper, observe func(stri
 	}
 	user.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
 	a.main = content
-	a.updateTransport = tr
+	a.publicTransport = tr
 	running = a
 	defer func() { running = nil }()
 	a.queue = make(chan func(), 64)

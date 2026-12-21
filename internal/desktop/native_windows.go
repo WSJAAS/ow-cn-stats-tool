@@ -45,6 +45,7 @@ type nativeUI struct {
 	query                                                  string
 	avatar                                                 playerAvatar
 	updates                                                updateState
+	patches                                                patchView
 }
 
 func (u *nativeUI) start(a *App) error {
@@ -204,6 +205,10 @@ func (u *nativeUI) openPanel(name string) {
 	u.redraw()
 }
 func (u *nativeUI) closePanels() {
+	if u.panel == "patches" {
+		u.patches.request.stop()
+		u.patches = patchView{cache: u.patches.cache}
+	}
 	if u.panel == "archives" {
 		u.records.read.stop()
 		u.records = archiveView{}

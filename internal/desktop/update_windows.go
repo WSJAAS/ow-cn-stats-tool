@@ -44,7 +44,7 @@ func (u *nativeUI) checkUpdates(automatic bool) {
 	a.cleanup.Add(1)
 	go func() {
 		defer a.cleanup.Done()
-		tag, err := update.Check(ctx, productVersion(), a.updateTransport)
+		tag, err := update.Check(ctx, productVersion(), a.publicTransport)
 		if ctx.Err() != nil {
 			return
 		}

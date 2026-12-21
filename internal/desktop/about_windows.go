@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"ow-cn-stats-tool/internal/config"
+	"ow-cn-stats-tool/internal/patchnotes"
 	"ow-cn-stats-tool/internal/update"
 )
 
@@ -52,10 +53,14 @@ func (u *nativeUI) openProjectPage(link string) {
 	switch link {
 	case update.RepositoryURL, update.RepositoryURL + "/issues", update.ReleaseURL:
 	default:
-		return
+		if !patchnotes.AllowedURL(link) {
+			return
+		}
 	}
 	if err := windows.ShellExecute(windows.Handle(u.a.hwnd), wide("open"), wide(link), nil, nil, windows.SW_SHOWNORMAL); err != nil {
-		if u.panel == "about" {
+		if u.panel == "patches" {
+			u.toast("无法打开补丁官网，请检查默认浏览器设置")
+		} else if u.panel == "about" {
 			u.panelFeedback("无法打开浏览器，请复制仓库地址后手动访问。", true)
 		} else {
 			u.toast("无法打开浏览器，请到设置 → 关于复制仓库地址")
