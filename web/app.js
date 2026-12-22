@@ -374,6 +374,17 @@ function renderAll() {
   renderLibrary()
 }
 
+function focusParty(target) {
+  const group = target?.closest?.('.identity')?.closest('tr')?.dataset.party
+  for (const row of $('score').querySelectorAll('tr[data-party]')) {
+    row.classList.toggle('partyFocus', Boolean(group) && row.dataset.party === group)
+  }
+}
+$('score').addEventListener('mouseover', e => focusParty(e.target))
+$('score').addEventListener('mouseleave', () => focusParty(null))
+$('score').addEventListener('focusin', e => focusParty(e.target))
+$('score').addEventListener('focusout', e => focusParty(e.relatedTarget))
+
 function renderScore(sortButton = null) {
   if (!state.detail) return
   const dlg = $('score')

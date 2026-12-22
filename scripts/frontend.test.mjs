@@ -130,9 +130,9 @@ test('单局明细团队汇总、全场峰值与多列排序', () => {
 
 test('本人、查看中的玩家、直接开黑队友按身份标记，排序不改变关系', () => {
   const team = [
-    { id: '1', name: '同名#1111', isMe: true, partyWith: ['2'], finalHit: '0' },
-    { id: '2', name: '海风#2222', partyWith: ['1', '3'], finalHit: '12' },
-    { id: '3', name: '同名#3333', partyWith: ['2'], finalHit: '3' },
+    { id: '1', name: '同名#1111', isMe: true, partyWith: ['2'], partyGroup: 1, partyPartial: true, finalHit: '0' },
+    { id: '2', name: '海风#2222', partyWith: ['1', '3'], partyGroup: 1, partyPartial: true, finalHit: '12' },
+    { id: '3', name: '同名#3333', partyWith: ['2'], partyGroup: 1, partyPartial: true, finalHit: '3' },
   ]
   const enemy = [{ id: '4', name: '海风#4444', finalHit: '9' }]
   const sortState = { key: 'finalHit', dir: 'desc' }
@@ -145,7 +145,8 @@ test('本人、查看中的玩家、直接开黑队友按身份标记，排序�
   const peer = renderScoreDialog({ info, subjectId: '2', sortState })
   assert.equal(peer.match(/data-sort="finalHit">最后一击 ↓/g)?.length, 2)
   assert.equal(peer.match(/>我<\//g)?.length, 1)
-  assert.equal(peer.match(/>开黑<\//g)?.length, 1)
+  assert.equal(peer.match(/>A组\*<\//g)?.length, 3)
+  assert.equal(peer.match(/与我开黑/g)?.length, 1)
   assert.match(peer, /与我开黑/)
   assert.match(peer, /title="海风#2222\n开黑队友 同名#1111、同名#3333"/)
   assert.match(peer, /title="同名#1111\n开黑队友 海风#2222"/)
@@ -158,13 +159,31 @@ test('本人、查看中的玩家、直接开黑队友按身份标记，排序�
   const other = renderScoreDialog({ info: { team: team.slice(1), enemy }, subjectId: '2', sortState })
   assert.doesNotMatch(other, />我<|与我开黑|单排/)
   assert.match(other, /与当前查看的玩家开黑/)
-  assert.equal(other.match(/>开黑<\//g)?.length, 1)
+  assert.equal(other.match(/>A组\*<\//g)?.length, 2)
   const opposite = renderScoreDialog({ info: { team: enemy, enemy: team }, subjectId: '4', sortState })
-  assert.equal(opposite.match(/>开黑<\//g)?.length, 1)
+  assert.equal(opposite.match(/>A组\*<\//g)?.length, 3)
   assert.match(opposite, /<strong>查看方 · 1 人<\/strong>/)
   assert.match(opposite, /<strong>我方 · 3 人<\/strong>/)
   const absent = renderScoreDialog({ info: { team: [{}, {}], enemy: [] }, subjectId: '', sortState })
-  assert.doesNotMatch(absent, />我<|>查看中<|>开黑<|单排/)
+  assert.doesNotMatch(absent, />我<|>查看中<|data-party=|单排/)
+})
+
+test('组号按整场分配，排序后仍跟随玩家，组排标记不覆盖本人身份', () => {
+  const info = {
+    team: [1, 2, 1, 2, 0].map((partyGroup, i) => ({ id: 'a' + i, name: '队友' + i, partyGroup, isMe: i === 0, kill: i })),
+    enemy: [3, 4, 4, 3, 0].map((partyGroup, i) => ({ id: 'b' + i, name: '对手' + i, partyGroup, kill: i })),
+  }
+  for (const dir of ['asc', 'desc']) {
+    const html = renderScoreDialog({ info, subjectId: 'b2', sortState: { key: 'kill', dir } })
+    assert.equal(html.match(/data-party=/g)?.length, 8)
+    for (const [name, group, letter] of [['队友0', 1, 'A'], ['队友3', 2, 'B'], ['对手0', 3, 'C'], ['对手2', 4, 'D']]) {
+      const row = html.split('</tr>').find(r => r.includes(name))
+      assert.ok(row.includes('data-party="' + group + '" data-tone="' + group + '"'))
+      assert.ok(row.includes('>' + letter + '组</span>'))
+    }
+    assert.match(html, />我<\/span>/)
+    assert.match(html, />查看中<\/span>/)
+  }
 })
 
 test('记分板不把缺失值当零，也不把局部小计当团队总计', () => {

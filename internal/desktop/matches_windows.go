@@ -244,6 +244,9 @@ type scoreAnalysis struct {
 	sides           [2]scoreSide
 	peak, record    map[string]float64
 	party           []string
+	partySide       string
+	hoverGroup      int
+	partialParty    bool
 	hasParty, hasMe bool
 }
 
@@ -263,11 +266,12 @@ func analyzeScore(d *dashen.Detail, subject string) scoreAnalysis {
 		side.totals = make(map[string]float64)
 		for _, p := range side.team {
 			if p.IsMe {
-				a.party, a.hasMe, side.title = p.PartyWith, true, "我方"
+				a.party, a.partySide, a.hasMe, side.title = p.PartyWith, side.key, true, "我方"
 			} else if !a.hasMe && subject != "" && p.ID == subject {
-				a.party = p.PartyWith
+				a.party, a.partySide = p.PartyWith, side.key
 			}
-			a.hasParty = a.hasParty || len(p.PartyWith) > 0
+			a.hasParty = a.hasParty || p.PartyGroup > 0
+			a.partialParty = a.partialParty || p.PartyPartial
 			side.totals["kill"] += statNumber(p.Kill)
 			side.totals["assist"] += statNumber(p.Assist)
 			side.totals["death"] += statNumber(p.Death)
@@ -678,6 +682,7 @@ func (u *nativeUI) drawScore(w, h int) {
 		return
 	}
 	a := analyzeScore(d, u.profile.Player.ID)
+	a.hoverGroup = a.hoveredParty(u.hover)
 	x, bodyW := 16, w-32
 	head := 56
 	u.hit("windowDrag", "", 0, 0, w, head, nil)
@@ -740,9 +745,12 @@ func (u *nativeUI) drawScore(w, h int) {
 		u.drawScoreTeam(x, y, bodyW, rowH, side, a)
 		y += scoreTeamFrame + rowH*len(side.team)
 	}
-	help := "点击数值列头排序，点击青蓝色昵称查看战绩。"
+	help := "点击列头排序，点击青蓝色昵称查看战绩。"
 	if a.hasParty {
-		help += "悬停昵称可看开黑队友。"
+		help += "同色同组，悬停查看组排队友。"
+		if a.partialParty {
+			help += " * 表示关联不完整。"
+		}
 	}
 	u.text(x, y, bodyW, 24, 12, u.c.muted, help)
 	done()
@@ -821,7 +829,11 @@ func (u *nativeUI) drawScoreTeam(x, y, w, rowH int, side scoreSide, a scoreAnaly
 		cols.hero += cols.rank
 		cols.rank = 0
 	}
-	u.text(x+4, y, cols.name-4, 26, -11, u.c.muted, "玩家")
+	playerLabel := "玩家"
+	if a.hasParty {
+		playerLabel = "玩家 / 组排"
+	}
+	u.text(x+4, y, cols.name-4, 26, -11, u.c.muted, playerLabel)
 	heroLabel := "英雄"
 	if cols.rank == 0 && u.mode != "leisure" {
 		heroLabel = "英雄 / 段位"
@@ -856,7 +868,9 @@ func (u *nativeUI) drawScoreTeam(x, y, w, rowH int, side scoreSide, a scoreAnaly
 
 func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Participant, side scoreSide, a scoreAnalysis) {
 	subject := p.ID != "" && p.ID == u.profile.Player.ID
-	party := slices.Contains(a.party, p.ID)
+	party := p.PartyGroup > 0
+	partyInk := u.c.partyColor(p.PartyGroup)
+	highlight := party && a.hoverGroup == p.PartyGroup
 	badge := ""
 	switch {
 	case p.IsMe:
@@ -870,9 +884,18 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 			fill, barCol = u.c.tint, u.c.accent
 		}
 		u.box(x-4, y+1, w+8, h-2, 6, fill)
-		u.box(x-4, y+6, 3, h-12, 2, barCol)
+		if !party {
+			u.box(x-4, y+6, 3, h-12, 2, barCol)
+		}
 	} else if party {
-		u.box(x-4, y+1, w+8, h-2, 6, u.c.goodBg)
+		tint, span := 0.065, cols.name-2
+		if highlight {
+			tint, span = 0.14, w+8
+		}
+		u.box(x-4, y+1, span, h-2, 6, mixMiniColor(u.c.surface, partyInk, tint))
+	}
+	if party {
+		u.box(x-4, y+5, 3, h-10, 2, partyInk)
 	}
 	u.hairline(x, y+h-1, w, 1, u.c.divider)
 	var jump func()
@@ -891,7 +914,7 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 	if party {
 		badgeWidth += 42
 	}
-	inline := badgeWidth > 0 && cols.name-badgeWidth >= 135
+	inline := badgeWidth > 0 && cols.name-badgeWidth >= 116
 	nameW, nameH := cols.name-6, h
 	bx, by := x+4, y+h-20
 	if inline {
@@ -915,12 +938,14 @@ func (u *nativeUI) drawScoreRow(x, y, w, h int, cols scoreLayout, p dashen.Parti
 		bx += width + 4
 	}
 	if party {
-		label := "与当前查看的玩家开黑"
-		if a.hasMe {
-			label = "与我开黑"
+		fill := mixMiniColor(u.c.surface, partyInk, 0.12)
+		edge := mixMiniColor(u.c.surface, partyInk, 0.46)
+		fg := partyInk
+		if highlight {
+			fill, edge, fg = partyInk, partyInk, u.c.surface
 		}
-		u.pill(bx, by, 38, 18, 5, u.c.goodBg, u.c.goodEdge, u.c.good, -11, false, "开黑")
-		u.hit("party-"+p.ID, label, bx, by, 38, 18, nil)
+		u.pill(bx, by, 38, 18, 5, fill, edge, fg, -11, false, partyLabel(p))
+		u.hit("party-"+p.ID, a.partyHint(p, side), bx, by, 38, 18, nil)
 	}
 	left := x + cols.name
 	heroHint := dash(p.Hero)

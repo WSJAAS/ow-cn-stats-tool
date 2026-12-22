@@ -98,8 +98,10 @@ type Match struct {
 type Participant struct {
 	store.Player
 	Stats
-	IsMe      bool     `json:"isMe,omitempty"`
-	PartyWith []string `json:"partyWith,omitempty"`
+	IsMe         bool     `json:"isMe,omitempty"`
+	PartyWith    []string `json:"partyWith,omitempty"`
+	PartyGroup   int      `json:"partyGroup,omitempty"`
+	PartyPartial bool     `json:"partyPartial,omitempty"`
 }
 type Detail struct {
 	Match
