@@ -209,6 +209,7 @@ func (c *Client) DetailForSeason(ctx context.Context, id, matchID, season string
 	if len(d.Team)+len(d.Enemy) == 0 {
 		return Detail{}, ErrEmpty
 	}
+	numberParties(d.Team, d.Enemy)
 	return d, nil
 }
 
@@ -222,18 +223,22 @@ func (c *Client) participants(rows []object, remember bool) []Participant {
 		}
 		team[i] = Participant{Player: row.player(), Stats: c.catalog.stats(row)}
 		if id := team[i].ID; id != "" && id != "0" {
-			byID[id] = i
+			if _, duplicate := byID[id]; duplicate {
+				byID[id] = -1 // A link to this ID would be ambiguous.
+			} else {
+				byID[id] = i
+			}
 		}
 	}
 	for i, row := range rows {
 		id := team[i].ID
-		if _, ok := byID[id]; !ok {
+		if index, ok := byID[id]; !ok || index != i {
 			continue
 		}
 		for _, raw := range row.array("friendBnetIds") {
 			other := str(raw)
 			j, ok := byID[other]
-			if !ok || other == id || slices.Contains(team[i].PartyWith, other) {
+			if !ok || j < 0 || other == id || slices.Contains(team[i].PartyWith, other) {
 				continue
 			}
 			team[i].PartyWith = append(team[i].PartyWith, other)
@@ -241,4 +246,45 @@ func (c *Client) participants(rows []object, remember bool) []Participant {
 		}
 	}
 	return team
+}
+
+// Each match has one sequence of display labels. Traverse each side separately
+// in its original order, before a view sorts any rows. PartyWith only contains
+// the direct, symmetric pairs above and is never extended by this traversal.
+func numberParties(sides ...[]Participant) {
+	next := 0
+	for _, team := range sides {
+		members := make(map[string]*Participant, len(team))
+		for i := range team {
+			if len(team[i].PartyWith) > 0 {
+				members[team[i].ID] = &team[i]
+			}
+		}
+		for i := range team {
+			seed := &team[i]
+			if seed.PartyGroup != 0 || len(seed.PartyWith) == 0 {
+				continue
+			}
+			next++
+			seed.PartyGroup = next
+			group := []*Participant{seed}
+			for j := 0; j < len(group); j++ {
+				for _, id := range group[j].PartyWith {
+					mate := members[id]
+					if mate != nil && mate.PartyGroup == 0 {
+						mate.PartyGroup = next
+						group = append(group, mate)
+					}
+				}
+			}
+			// A shared link is useful for coloring but doesn't prove that
+			// every pair was reported. Flag the whole group when incomplete.
+			partial := slices.ContainsFunc(group, func(p *Participant) bool {
+				return len(p.PartyWith) != len(group)-1
+			})
+			for _, p := range group {
+				p.PartyPartial = partial
+			}
+		}
+	}
 }

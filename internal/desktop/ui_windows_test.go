@@ -77,6 +77,9 @@ func (mockReports) RoundTrip(r *http.Request) (*http.Response, error) {
 		switch r.URL.Query().Get("matchId") {
 		case "10":
 			players[1]["friendBnetIds"] = []int{12345, 40002}
+			players[3]["friendBnetIds"] = []int{40004}
+			players[5]["friendBnetIds"] = []int{40008}
+			players[6]["friendBnetIds"] = []int{40009}
 		case "11":
 			players[0]["finalHit"] = 11
 		case "12":
@@ -210,7 +213,8 @@ func TestDesktopWorkflow(t *testing.T) {
 			"wait:document.querySelectorAll('button.matchRow').length===9",
 			"click:detail", "wait:document.querySelectorAll('#score tbody tr').length===10 && document.activeElement?.id==='scoreTitle'",
 			"assert:document.querySelector('#score .self .playerBadge')?.textContent==='我' && document.querySelector('#score .self .metricVal')?.textContent==='0'",
-			"assert:document.querySelectorAll('#score .partyBadge').length===1 && document.querySelector('#score .party .playerLink')?.textContent.includes('海上来风')",
+			"assert:document.querySelectorAll('#score .partyBadge').length===9 && document.querySelector('#score .party .playerLink')?.textContent.includes('海上来风')",
+			"assert:document.querySelector('#score .self .partyBadge').textContent==='A组*' && new Set([...document.querySelectorAll('#score .partyBadge')].map(b=>getComputedStyle(b).color)).size===4",
 			"assert:document.querySelectorAll('#score [data-sort=finalHit]').length===2 && document.querySelectorAll('#score .metricVal').length===60",
 			"js:document.querySelector('#score [data-sort=finalHit]').click()",
 			"assert:document.querySelector('#score tbody tr')?.classList.contains('party') && document.querySelector('#score tbody tr .metricVal')?.textContent.includes('12')",

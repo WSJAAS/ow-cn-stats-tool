@@ -356,8 +356,21 @@ tr.self{background:var(--tint)}
 tr.self .playerCell{box-shadow:inset 3px 0 var(--accent)}
 tr.subject{background:var(--quiet)}
 tr.subject .playerBadge{background:var(--surface);color:var(--blue)}
-tr.party{background:color-mix(in srgb,var(--win-bg) 45%,var(--surface-raised))}
-tr.party .playerCell{box-shadow:inset 3px 0 var(--win)}
+tr[data-tone="1"]{--group-light:#006756;--group-dark:#53e2bf}
+tr[data-tone="2"]{--group-light:#6934ba;--group-dark:#c7a1ff}
+tr[data-tone="3"]{--group-light:#8b5200;--group-dark:#ffcf61}
+tr[data-tone="4"]{--group-light:#2254ae;--group-dark:#85b8ff}
+tr[data-tone="5"]{--group-light:#a3256c;--group-dark:#ff94ce}
+tr[data-tone="6"]{--group-light:#47670c;--group-dark:#b7df70}
+tr[data-tone="7"]{--group-light:#aa3c16;--group-dark:#ff9f78}
+tr[data-tone="8"]{--group-light:#00667e;--group-dark:#63ddec}
+tr[data-party]{--group-ink:var(--group-light)}
+:root[data-theme=dark] tr[data-party]{--group-ink:var(--group-dark)}
+tr[data-party] .playerCell{box-shadow:inset 3px 0 var(--group-ink)}
+tr.party .playerCell{background:color-mix(in srgb,var(--group-ink) 7%,var(--surface-raised))}
+tr[data-party] .partyBadge{margin-left:auto;color:var(--group-ink);background:color-mix(in srgb,var(--group-ink) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--group-ink) 46%,var(--surface))}
+tr.party.partyFocus{background:color-mix(in srgb,var(--group-ink) 14%,var(--surface))}
+tr.partyFocus .partyBadge{background:var(--group-ink);color:var(--surface)}
 .metricVal{display:block;line-height:1.35}
 .metricTd.isTop .metricVal{font-weight:700;color:var(--text)}
 .topMark{font-style:normal;font-size:10px;color:#d6971c;margin-right:2px}

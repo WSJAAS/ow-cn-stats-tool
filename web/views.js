@@ -672,8 +672,10 @@ export function renderScoreDialog({ info, subjectId, sortState, chainBusyId = ''
   const roster = [...(info.team || []), ...(info.enemy || [])]
   const me = roster.find(v => v.isMe)
   const subject = roster.find(v => v.id && v.id === subjectId)
-  const party = (me || subject)?.partyWith || []
-  const partyHint = roster.some(v => v.partyWith?.length) ? '悬停昵称可看开黑队友。' : ''
+  const anchor = me || subject
+  const hasParties = roster.some(v => v.partyGroup > 0)
+  const partyHint = (hasParties ? '同色同组，悬停查看组排队友。' : '') +
+    (roster.some(v => v.partyPartial) ? ' * 表示关联不完整。' : '')
   const teamTitle = info.team?.includes(me) ? '我方' : '查看方'
   const enemyTitle = info.enemy?.includes(me) ? '我方' : '对方'
 
@@ -736,19 +738,23 @@ export function renderScoreDialog({ info, subjectId, sortState, chainBusyId = ''
       fmtInt(sum.heal) +
       ' 治疗</small>' +
       banChips +
-      '</div><div class="tableWrap"><table><thead><tr><th>玩家</th><th>英雄</th><th class="colRank">段位</th>' +
+      '</div><div class="tableWrap"><table><thead><tr><th>' + (hasParties ? '玩家 / 组排' : '玩家') + '</th><th>英雄</th><th class="colRank">段位</th>' +
       SORTABLE_COLUMNS.map(sortHead).join('') +
       '</tr></thead><tbody>' +
       team
         .map(v => {
-          const isParty = party.includes(v.id)
-          const rowClass = v === me ? 'self' : v === subject ? 'subject' : isParty ? 'party' : ''
+          const group = Number.isSafeInteger(v.partyGroup) && v.partyGroup > 0 ? v.partyGroup : 0
+          const rowClass = v === me ? 'self' : v === subject ? 'subject' : group ? 'party' : ''
+          const partyLabel = (group <= 26 ? String.fromCharCode(64 + group) : String(group)) + '组' + (v.partyPartial ? '*' : '')
+          const direct = rawTeam.includes(anchor) && anchor?.partyWith?.includes(v.id)
           const badge = v === me ? '我' : v === subject ? '查看中' : ''
           const canJump = Boolean(v.id && v.name && v !== subject)
           const jumping = canJump && chainBusyId === v.id
           const tier = rankTier(v.rank)
           const ratio = kdaRatio(v.kill, v.assist, v.death)
           const names = partyNames(v, rawTeam)
+          const groupTitle = partyLabel + (direct ? (me ? ' · 与我开黑' : ' · 与当前查看的玩家开黑') : '') +
+            (v.partyPartial ? ' · 关联不完整' : '') + (names.length ? '\n组排队友 ' + names.join('、') : '')
           const title = esc((v.name || '') + (names.length ? '\n开黑队友 ' + names.join('、') : ''))
           const playerCell = canJump
             ? '<button type="button" class="playerLink" data-act="chain" title="' +
@@ -762,12 +768,12 @@ export function renderScoreDialog({ info, subjectId, sortState, chainBusyId = ''
               '</button>'
             : '<span class="playerPlain selectable" title="' + title + '">' + (v.name ? tagHtml(v.name) : '—') + '</span>'
           return (
-            '<tr class="' +
+            '<tr' + (group ? ' data-party="' + group + '" data-tone="' + ((group - 1) % 8 + 1) + '"' : '') + ' class="' +
             rowClass +
             '"><td class="playerCell"><div class="identity">' +
             playerCell +
             (badge ? '<span class="playerBadge">' + badge + '</span>' : '') +
-            (isParty ? '<span class="partyBadge" title="' + (me ? '与我开黑' : '与当前查看的玩家开黑') + '">开黑</span>' : '') +
+            (group ? '<span class="partyBadge" title="' + esc(groupTitle) + '">' + partyLabel + '</span>' : '') +
             '</div></td><td title="' + esc(v.hero) + '">' +
             dash(v.hero) +
             '</td><td class="colRank" title="' + esc(v.rank) + '"><span class="rankDot" data-tier="' +
