@@ -383,7 +383,7 @@ func (c *canvas) pill(x, y, w, h, radius int, fill, border, ink colorRef, size i
 // These Windows 10/11 Segoe MDL2 Assets glyphs keep icon-only controls
 // visible when Direct2D cannot initialize or has lost its render target.
 var fallbackGlyphs = map[string]string{
-	"menu": "\uE700", "search": "\uE721", "close": "\uE8BB", "expand": "\uE740",
+	"menu": "\uE700", "search": "\uE721", "minimize": "\uE921", "close": "\uE8BB", "expand": "\uE740",
 	"quick": "\uE81C", "self": "\uE77B", "copy": "\uE8C8", "settings": "\uE713",
 	"refresh": "\uE72C", "star": "\uE734", "starFill": "\uE735", "opacity": "\uE706",
 	"grip": "\uE784", "resize": "\uE788", "chevronRight": "\uE76C", "back": "\uE76B",

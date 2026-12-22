@@ -42,7 +42,7 @@ func (u *nativeUI) drawMini(w, h int) {
 
 	// Clean blank search box (no placeholder text) + minimalist right-hand vector icons.
 	const btnSize, btnGap = 24, 3
-	rightBlock := 4*btnSize + 3*btnGap + 8
+	rightBlock := 5*btnSize + 4*btnGap + 8
 	searchW := max(72, w-24-rightBlock-6)
 	u.edit("query", "", "", 22, 5, searchW, 24, false)
 
@@ -53,7 +53,9 @@ func (u *nativeUI) drawMini(w, h int) {
 	rx += btnSize + btnGap
 	u.iconButton("main", "expand", "展开主窗口", rx, 5, btnSize, btnSize, "plain", 13, func() { u.a.show(false) })
 	rx += btnSize + btnGap
-	u.iconButton("hide", "close", "隐藏到托盘", rx, 5, btnSize, btnSize, "close", 12, u.a.hide)
+	u.iconButton("miniMin", "minimize", "最小化", rx, 5, btnSize, btnSize, "plain", 12, u.a.minimize)
+	rx += btnSize + btnGap
+	u.iconButton("miniClose", "close", "关闭并退出", rx, 5, btnSize, btnSize, "close", 12, u.a.requestClose)
 
 	if u.profile == nil {
 		u.stopMotion()

@@ -864,6 +864,8 @@ func (d *d2dEngine) drawVectorIcon(name string, x, y, size float32, c colorRef, 
 		for _, dy := range []float32{-4, 0, 4} {
 			d.drawLine(cx-5.5*s, cy+dy*s, cx+5.5*s, cy+dy*s, sw, c, alpha, true)
 		}
+	case "minimize":
+		d.drawLine(cx-5*s, cy, cx+5*s, cy, sw, c, alpha, true)
 	case "close":
 		d.drawLine(cx-4.2*s, cy-4.2*s, cx+4.2*s, cy+4.2*s, sw, c, alpha, true)
 		d.drawLine(cx+4.2*s, cy-4.2*s, cx-4.2*s, cy+4.2*s, sw, c, alpha, true)

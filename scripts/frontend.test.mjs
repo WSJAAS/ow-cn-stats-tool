@@ -297,5 +297,7 @@ test('矢量段位盾徽、缩放手柄与多屏界面缩放选项无内联样�
   }
   const grip = icon('resizeGrip')
   assert.match(grip, /^<svg/)
-  assert.match(renderSettingsBody({ signedIn: true, name: '北港#1234' }, { theme: 'dark', scale: 'large', mainKey: '', miniKey: '', exitOnClose: false }), /id="selScale"/)
+  const settings = renderSettingsBody({ signedIn: true, name: '北港#1234' }, { theme: 'dark', scale: 'large', mainKey: '', miniKey: '', exitOnClose: false })
+  assert.match(settings, /id="selScale"/)
+  assert.doesNotMatch(settings, /exitOnClose|收到托盘/)
 })

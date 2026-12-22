@@ -170,7 +170,7 @@ func TestWin32MiniWorkflow(t *testing.T) {
 				dest := Place(Placement{X: area.Left + 50, Y: area.Top + 50, W: size[0], H: size[1]}, area, dpi, true)
 				relocate(a.hwnd, dest, 0)
 				user.NewProc("UpdateWindow").Call(a.hwnd)
-				for _, id := range []string{"miniMode-sport", "miniMode-leisure", "miniRole-tank", "miniRole-dps", "miniRole-healer", "miniMatch-10", "miniMatch-11", "miniMatch-12", "quick", "miniSelf", "miniCopy", "settings", "main", "resize"} {
+				for _, id := range []string{"miniMode-sport", "miniMode-leisure", "miniRole-tank", "miniRole-dps", "miniRole-healer", "miniMatch-10", "miniMatch-11", "miniMatch-12", "quick", "miniSelf", "miniCopy", "settings", "main", "miniMin", "miniClose", "resize"} {
 					idx := slices.IndexFunc(u.hits, func(t target) bool { return t.id == id && t.run != nil })
 					if idx < 0 {
 						return fmt.Errorf("missing %s at %v", id, size)
@@ -313,6 +313,15 @@ func TestWin32MiniRecovery(t *testing.T) {
 			a.hide()
 			if u.motion.armed || u.miniSearching || u.miniReq.cancel != nil {
 				return fmt.Errorf("hidden mini kept running")
+			}
+			if !expectTestTray() {
+				if !a.mini || first(procIsIconic.Call(a.hwnd)) == 0 {
+					return fmt.Errorf("lost mini window without a tray")
+				}
+				procShow.Call(a.hwnd, swRestore)
+				if !u.mini || u.miniRole != "dps" || first(procIsIconic.Call(a.hwnd)) != 0 {
+					return fmt.Errorf("restore lost mini role selection")
+				}
 			}
 			return nil
 		})

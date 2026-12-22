@@ -492,9 +492,12 @@ func TestDisplaysAndControls(t *testing.T) {
 		}
 		return onUI(a, func() error {
 			a.show(false)
-			windowProc(a.hwnd, wmClose, 0, 0)
+			if !expectTestTray() {
+				return nil
+			}
+			windowProc(a.hwnd, wmTray, 1, 0x202)
 			if shown(a.hwnd) || !a.tray {
-				return errors.New("关闭未收至托盘")
+				return errors.New("托盘左键未隐藏窗口")
 			}
 			windowProc(a.hwnd, wmTray, 1, 0x202)
 			if !shown(a.hwnd) {

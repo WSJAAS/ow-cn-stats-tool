@@ -853,7 +853,6 @@ async function submitForm(e) {
         scale: $('selScale')?.value || state.prefs.scale || 'auto',
         mainKey: $('keyMain').value.trim(),
         miniKey: $('keyMini').value.trim(),
-        exitOnClose: $('exitOnClose').checked,
       })
       closeDialog($('panel'))
       toast('已保存设置')

@@ -125,7 +125,7 @@ func (u *nativeUI) submitPanel() {
 		u.panelBusy = true
 		u.panelFeedback("正在保存…", false)
 		u.savePrefs(func(next *config.Settings) {
-			next.Theme, next.Scale, next.ExitOnClose = p.Theme, p.Scale, p.ExitOnClose
+			next.Theme, next.Scale = p.Theme, p.Scale
 			next.MainKey, next.MiniKey = p.MainKey, p.MiniKey
 			next.Opacity, next.ReduceMotion = p.Opacity, p.ReduceMotion
 		}, func(err error) {
@@ -412,22 +412,13 @@ func (u *nativeUI) drawPreferences(x, y, w, h int) {
 		u.text(x, yy+60, w, 22, 13, u.c.muted, "热键在其他应用中也有效，留空即可关闭。")
 	}
 	yy += 94 + gap
-	u.text(x, yy, 92, 32, -14, u.c.ink, "关闭主窗时")
-	for i, label := range []string{"收到托盘", "退出程序"} {
-		style := "soft"
-		if (i == 1) == u.draft.ExitOnClose {
-			style = "active"
-		}
-		u.button([]string{"hideOnClose", "exitOnClose"}[i], label, x+94+98*i, yy, 94, 32, style, func() { u.draft.ExitOnClose = i == 1; u.redraw() })
-	}
-	u.text(second, yy, 92, 32, -14, u.c.ink, "小窗动效")
+	u.text(x, yy, 120, 32, -14, u.c.ink, "小窗动效")
 	for i, label := range []string{"跟随系统", "关闭"} {
 		style := "soft"
 		if (i == 1) == u.draft.ReduceMotion {
 			style = "active"
 		}
-		bw := (col - 98) / 2
-		u.button([]string{"systemMotion", "reduceMotion"}[i], label, second+94+i*(bw+4), yy, bw, 32, style, func() { u.draft.ReduceMotion = i == 1; u.redraw() })
+		u.button([]string{"systemMotion", "reduceMotion"}[i], label, x+w-204+i*106, yy, 98, 32, style, func() { u.draft.ReduceMotion = i == 1; u.redraw() })
 	}
 	u.text(x, yy+37, w, 23, 12, u.c.muted, "返回上一级会保留草稿，点“保存设置”后生效。")
 	u.box(x, y+h-43, w, 1, 0, u.c.edge)
@@ -450,7 +441,7 @@ func (u *nativeUI) selectOpacity() {
 // privacy choices and data separate, and defer persistence until Save.
 func (u *nativeUI) resetSettings() {
 	id := u.panelID
-	if u.panelBusy || !u.confirm("恢复默认设置", "恢复外观、缩放、小窗、关闭方式和热键。保留账号、档案和隐私选项。保存设置后生效。") || id != u.panelID {
+	if u.panelBusy || !u.confirm("恢复默认设置", "恢复外观、缩放、小窗和热键。保留账号、档案和隐私选项。保存设置后生效。") || id != u.panelID {
 		return
 	}
 	u.draft = config.Default()

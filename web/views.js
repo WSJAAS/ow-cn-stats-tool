@@ -879,9 +879,6 @@ export function renderSettingsBody(account, prefs, hotkeyIssue = '') {
     '</div>' +
     (hotkeyIssue ? '<p class="formError">' + esc(hotkeyIssue) + '</p>' : '') +
     '<p class="small">全局热键默认关闭。输入组合键后保存启用，留空即关闭。</p>' +
-    '<label class="row"><input id="exitOnClose" type="checkbox"' +
-    (prefs.exitOnClose ? ' checked' : '') +
-    '>点 × 直接退出，取消勾选则收到托盘</label>' +
     '<button class="primary" type="submit">保存设置</button></form>' +
     '<button type="button" class="secondary" data-act="logs">' +
     icon('list') +

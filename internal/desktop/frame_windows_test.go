@@ -3,10 +3,13 @@
 package desktop
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
 	"unsafe"
+
+	"ow-cn-stats-tool/internal/config"
 )
 
 // WM_NCHITTEST and non-client mouse messages use signed screen coordinates,
@@ -201,11 +204,76 @@ func TestWin32IntegratedFrame(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		if !expectTestTray() {
-			return nativeWait(a, "minimize without a tray", func(*nativeUI) bool {
-				return !a.tray && shown(a.hwnd) && first(procIsIconic.Call(a.hwnd)) != 0
-			})
-		}
-		return nativeWait(a, "close to tray", func(*nativeUI) bool { return !shown(a.hwnd) && a.tray })
+		return waitForWindowExit(a)
 	})
+}
+
+func TestWin32GuideClose(t *testing.T) {
+	legacy := config.Default()
+	if err := json.Unmarshal([]byte(`{"exitOnClose":false}`), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	nativeRun(t, nil, &guideFixture{}, func(a *App) error {
+		u := a.main.(*nativeUI)
+		if err := onUI(a, func() error {
+			if err := nativeClick(u, "guide"); err != nil {
+				return err
+			}
+			return nativeClick(u, "windowClose")
+		}); err != nil {
+			return err
+		}
+		return waitForWindowExit(a)
+	}, legacy)
+}
+
+func TestWin32MiniControls(t *testing.T) {
+	nativeRun(t, nil, mockReports{}, func(a *App) error {
+		u := a.main.(*nativeUI)
+		if err := onUI(a, func() error {
+			a.show(true)
+			return nativeClick(u, "miniMin")
+		}); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "minimized mini", func(*nativeUI) bool {
+			return a.mini && shown(a.hwnd) && first(procIsIconic.Call(a.hwnd)) != 0
+		}); err != nil {
+			return err
+		}
+		if err := onUI(a, func() error {
+			ex := first(user.NewProc("GetWindowLongPtrW").Call(a.hwnd, ^uintptr(19)))
+			if ex&0x80 != 0 || ex&0x40000 == 0 {
+				return fmt.Errorf("minimized mini is not a taskbar window: %#x", ex)
+			}
+			procShow.Call(a.hwnd, swRestore)
+			if !u.mini || first(procIsIconic.Call(a.hwnd)) != 0 || !shown(a.hwnd) {
+				return errors.New("小窗还原失败")
+			}
+			return nativeClick(u, "miniClose")
+		}); err != nil {
+			return err
+		}
+		return waitForWindowExit(a)
+	})
+}
+
+func TestWin32SystemClose(t *testing.T) {
+	for _, mini := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mini=%t", mini), func(t *testing.T) {
+			nativeRun(t, nil, mockReports{}, func(a *App) error {
+				if err := onUI(a, func() error {
+					if mini {
+						a.show(true)
+					}
+					// Windows routes Alt+F4 and the taskbar's Close command here.
+					procPost.Call(a.hwnd, wmSysCommand, 0xf060, 0) // SC_CLOSE
+					return nil
+				}); err != nil {
+					return err
+				}
+				return waitForWindowExit(a)
+			})
+		})
+	}
 }

@@ -64,8 +64,19 @@ func nativeRun(t *testing.T, files fs.FS, tr http.RoundTripper, steps func(*App)
 		if e != nil {
 			t.Fatal(e)
 		}
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("未完成交互测试")
+	}
+}
+
+// Tests that intentionally close the last window must observe the shutdown
+// before nativeRun's own cleanup is allowed to quit the application.
+func waitForWindowExit(a *App) error {
+	select {
+	case <-a.done:
+		return nil
+	case <-time.After(2 * time.Second):
+		return errors.New("关闭后程序仍在运行")
 	}
 }
 

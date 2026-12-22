@@ -30,7 +30,7 @@ func TestMiniPreviewIsReadOnly(t *testing.T) {
 func TestFallbackIconButtonsVisible(t *testing.T) {
 	u := iconCanvas(t)
 	pixel := gdi.NewProc("GetPixel")
-	for _, icon := range []string{"menu", "search", "quick", "expand", "close", "star", "starFill", "refresh", "self", "copy", "settings", "grip", "resize", "opacity", "chevronRight"} {
+	for _, icon := range []string{"menu", "search", "quick", "expand", "minimize", "close", "star", "starFill", "refresh", "self", "copy", "settings", "grip", "resize", "opacity", "chevronRight"} {
 		u.box(0, 0, 36, 36, 0, u.c.surface)
 		u.iconButton("action", icon, "", 0, 0, 36, 36, "plain", 14, func() {})
 		visible := false

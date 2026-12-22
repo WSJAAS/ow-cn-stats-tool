@@ -25,9 +25,9 @@ func (u *nativeUI) drawWindowButtons(w int) {
 		id, hint, symbol string
 		run              func()
 	}{
-		{"windowMin", "最小化", "\uE921", func() { procShow.Call(u.a.hwnd, 6) }},
+		{"windowMin", "最小化", "\uE921", u.a.minimize},
 		{"windowMax", maxLabel, maxSymbol, u.a.toggleMaximize},
-		{"windowClose", "关闭", "\uE8BB", func() { procPost.Call(u.a.hwnd, wmClose, 0, 0) }},
+		{"windowClose", "关闭并退出", "\uE8BB", u.a.requestClose},
 	}
 	x := w - windowActionsWidth
 	if u.panel == "" && u.detail == nil {

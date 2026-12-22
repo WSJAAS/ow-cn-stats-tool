@@ -1,16 +1,18 @@
 package config_test
 
 import (
+	"bytes"
 	"os"
-	"ow-cn-stats-tool/internal/config"
 	"path/filepath"
 	"testing"
+
+	"ow-cn-stats-tool/internal/config"
 )
 
 func TestSettingsAndHotkeys(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
 	p := config.Load(file)
-	if p.MainKey != "" || p.MiniKey != "" || p.ExitOnClose || p.Theme != "system" || p.Scale != "auto" || p.Opacity != 100 || p.DisableArchive || p.ReduceMotion {
+	if p.MainKey != "" || p.MiniKey != "" || p.Theme != "system" || p.Scale != "auto" || p.Opacity != 100 || p.DisableArchive || p.ReduceMotion {
 		t.Fatalf("首次启动 %+v", p)
 	}
 	p.MainKey = "Ctrl+Shift+O"
@@ -37,6 +39,27 @@ func TestSettingsAndHotkeys(t *testing.T) {
 		p.MiniKey = bad
 		if config.Save(file, p) == nil {
 			t.Fatal("接受了无效或重复的热键", bad)
+		}
+	}
+}
+
+func TestLegacyCloseSettingIsIgnored(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "settings.json")
+	for _, legacy := range []string{"false", "true"} {
+		raw := `{"exitOnClose":` + legacy + `,"theme":"dark","opacity":85,"disableArchive":true,"mainKey":"Alt+F9"}`
+		if err := os.WriteFile(file, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p := config.Load(file)
+		if p.Theme != "dark" || p.Opacity != 85 || !p.DisableArchive || p.MainKey != "Alt+F9" {
+			t.Fatalf("legacy file dropped other settings: %+v", p)
+		}
+		if err := config.Save(file, p); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(file)
+		if err != nil || bytes.Contains(b, []byte("exitOnClose")) {
+			t.Fatal("obsolete close switch persisted", err)
 		}
 	}
 }

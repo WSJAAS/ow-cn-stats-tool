@@ -82,7 +82,6 @@ type Settings struct {
 	MainKey            string `json:"mainKey"`
 	MiniKey            string `json:"miniKey"`
 	Opacity            int    `json:"opacity"`
-	ExitOnClose        bool   `json:"exitOnClose"`
 	Collapsed          bool   `json:"collapsed"`
 	DisableArchive     bool   `json:"disableArchive,omitempty"`
 	AllowAI            bool   `json:"allowAI,omitempty"`

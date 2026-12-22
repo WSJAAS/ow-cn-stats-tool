@@ -87,14 +87,14 @@ func TestWin32SearchAndSettings(t *testing.T) {
 					if err := onUI(a, func() error { ui.setValue("keyMain", "Ctrl+Alt+H"); ui.setValue("keyMini", "Ctrl+Shift+M"); return nil }); err != nil {
 						return err
 					}
-					for _, id := range []string{"exitOnClose", "settings", "logs", "settings", "ai", "panelClose", "preferences"} {
+					for _, id := range []string{"reduceMotion", "settings", "logs", "settings", "ai", "panelClose", "preferences"} {
 						if err := click(id); err != nil {
 							return err
 						}
 					}
 					return onUI(a, func() error {
 						user.NewProc("UpdateWindow").Call(a.hwnd)
-						if ui.panel != "preferences" || ui.value("keyMain") != "Ctrl+Alt+H" || ui.value("keyMini") != "Ctrl+Shift+M" || !ui.draft.ExitOnClose || a.prefs != config.Default() {
+						if ui.panel != "preferences" || ui.value("keyMain") != "Ctrl+Alt+H" || ui.value("keyMini") != "Ctrl+Shift+M" || !ui.draft.ReduceMotion || a.prefs != config.Default() {
 							return errors.New("visiting logs or AI discarded or saved a preference draft")
 						}
 						return nil

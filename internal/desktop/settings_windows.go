@@ -20,8 +20,7 @@ func themeName(key string) string {
 func preferencesChanged(draft, saved config.Settings) bool {
 	return draft.Theme != saved.Theme || draft.Scale != saved.Scale ||
 		draft.MainKey != saved.MainKey || draft.MiniKey != saved.MiniKey ||
-		draft.Opacity != saved.Opacity || draft.ReduceMotion != saved.ReduceMotion ||
-		draft.ExitOnClose != saved.ExitOnClose
+		draft.Opacity != saved.Opacity || draft.ReduceMotion != saved.ReduceMotion
 }
 
 func (u *nativeUI) drawSettings(x, y, w, h int) {

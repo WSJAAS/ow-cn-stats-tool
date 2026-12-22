@@ -71,7 +71,7 @@ func TestFramelessAndType(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		for i, action := range []string{"maximize", "maximize", "minimize", "close"} {
+		for i, action := range []string{"maximize", "maximize", "minimize"} {
 			if _, e := js(a, `document.querySelector('[data-act="`+action+`"]').click()`); e != nil {
 				return e
 			}
@@ -100,18 +100,11 @@ func TestFramelessAndType(t *testing.T) {
 					return e
 				}
 			}
-			if action == "close" {
-				if e := onUI(a, func() error {
-					if shown(a.hwnd) || !a.tray {
-						return errors.New("关闭按钮没有收至托盘")
-					}
-					a.show(false)
-					return nil
-				}); e != nil {
-					return e
-				}
-			}
 		}
-		return nil
+		// Schedule the click after WebView has returned the script result.
+		if _, err := js(a, `setTimeout(() => document.querySelector('.windowActions [data-act="close"]').click(), 50)`); err != nil {
+			return err
+		}
+		return waitForWindowExit(a)
 	})
 }

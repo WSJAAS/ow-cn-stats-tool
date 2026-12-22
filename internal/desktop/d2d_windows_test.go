@@ -46,7 +46,7 @@ func TestD2DEnginePrimitives(t *testing.T) {
 	eng.drawText(34, 64, 118, 20, 13, true, true, dwriteAlignLeading, rgb(0x38bdf8), 1, "18 / 8 / 3")
 	eng.drawText(254, 50, 64, 24, 12, true, true, dwriteAlignCenter, rgb(0xf4f7ff), 1, "62%")
 
-	for i, name := range []string{"search", "self", "copy", "settings", "expand", "quick", "opacity", "resize", "starFill", "close"} {
+	for i, name := range []string{"search", "self", "copy", "settings", "expand", "quick", "opacity", "resize", "starFill", "minimize", "close"} {
 		eng.drawVectorIcon(name, float32(28+i*28), 120, 18, rgb(0xf97316), 1)
 	}
 

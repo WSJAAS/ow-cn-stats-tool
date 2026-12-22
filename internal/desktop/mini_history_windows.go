@@ -111,7 +111,7 @@ func (s *reportState) stopMiniSearch() {
 func (u *nativeUI) fillMiniMatches() {
 	u.stopMiniSearch()
 	u.redraw()
-	if !u.a.mini || !shown(u.a.hwnd) || u.profile == nil || u.listBusy || u.profileBusy || u.recentMode != u.mode || u.miniRole == "" {
+	if !u.a.mini || u.a.minimized || !shown(u.a.hwnd) || u.profile == nil || u.listBusy || u.profileBusy || u.recentMode != u.mode || u.miniRole == "" {
 		return
 	}
 	_, page, limited := u.recentForRole(u.miniRole)

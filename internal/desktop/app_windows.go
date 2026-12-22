@@ -31,9 +31,6 @@ type windowContent interface {
 
 func (a *App) display() {
 	a.trayIcon(false)
-	if !a.tray {
-		a.startupNotice = "系统托盘不可用，收起时将改为最小化"
-	}
 	a.register(a.prefs)
 	if issue := a.hotkeyIssue(); issue != "" {
 		a.startupNotice = issue
@@ -63,7 +60,7 @@ type App struct {
 	login                                     *loginWindow
 	mini, pin, tray, quitting, ready, opening bool
 	placing                                   bool
-	maximized, dark                           bool
+	maximized, minimized, dark                bool
 	place                                     placements
 	prefs                                     config.Settings
 	activeKeys                                [2]string
@@ -257,11 +254,11 @@ func (a *App) command(ctx context.Context, action string, p config.Settings) err
 		case "hide":
 			a.hide()
 		case "minimize":
-			procShow.Call(a.hwnd, 6)
+			a.minimize()
 		case "maximize":
 			a.toggleMaximize()
 		case "close":
-			procPost.Call(a.hwnd, wmClose, 0, 0)
+			a.requestClose()
 		case "pin":
 			a.pin = !a.pin
 			a.applyTop()
@@ -368,11 +365,7 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 			a.notify("cancel", "已关闭扫码窗口，可以重新扫码或手动登录")
 			return 0
 		}
-		if a.prefs.ExitOnClose {
-			a.quit()
-		} else {
-			a.hide()
-		}
+		a.quit()
 		return 0
 	case wmMinMax:
 		if l != 0 {
@@ -427,6 +420,18 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 			a.login.view.NotifyParentWindowPositionChanged()
 		}
 	case wmSize:
+		// A minimized HWND still reports as visible. Pause the mini window's
+		// animation and paging until a restore, including via the taskbar.
+		if isMain && a.minimized != (w == 1) {
+			a.minimized = w == 1
+			if a.mini && a.main != nil {
+				if a.minimized {
+					a.main.Hide()
+				} else {
+					a.main.Show()
+				}
+			}
+		}
 		if isMain && w != 1 && a.maximized != (w == 2) {
 			a.maximized = w == 2
 			a.applyFrame()
@@ -479,7 +484,7 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 		if w == 1 {
 			a.toggle(false)
 		} else if w == 2 {
-			if a.mini && shown(h) {
+			if a.mini && shown(h) && first(procIsIconic.Call(h)) == 0 {
 				a.show(false)
 			} else {
 				a.show(true)

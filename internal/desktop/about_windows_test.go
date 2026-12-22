@@ -43,7 +43,10 @@ func TestSettingsMenuAtMinimumSize(t *testing.T) {
 		}
 		check("manual", "check", "logout", "archives", "guide", "ai", "mini", "pin", "preferences", "privacy", "logs", "about", "exit", "panelClose")
 		u.openSettingsPage("preferences")
-		check("settings", "theme-system", "theme-light", "theme-dark", "selScale", "selOpacity", "edit-keyMain", "edit-keyMini", "exitOnClose", "reduceMotion", "resetSettings", "saveSettings")
+		check("settings", "theme-system", "theme-light", "theme-dark", "selScale", "selOpacity", "edit-keyMain", "edit-keyMini", "systemMotion", "reduceMotion", "resetSettings", "saveSettings")
+		if slices.ContainsFunc(u.hits, func(h target) bool { return h.id == "exitOnClose" || h.id == "hideOnClose" }) {
+			t.Fatal("obsolete close behavior control is still active")
+		}
 		u.setValue("keyMain", "Alt+F9")
 		u.draft.Theme = "dark"
 		u.goBack()
@@ -139,7 +142,7 @@ func TestWin32SettingsDetails(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		if err := checkControls("preferences-compact", "settings", "saveSettings", "resetSettings", "reduceMotion", "selOpacity", "theme-system", "theme-light", "theme-dark", "selScale", "exitOnClose"); err != nil {
+		if err := checkControls("preferences-compact", "settings", "saveSettings", "resetSettings", "reduceMotion", "selOpacity", "theme-system", "theme-light", "theme-dark", "selScale", "systemMotion"); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error { u.setValue("keyMain", "Ctrl+Alt+H"); u.draft.Opacity = 75; return nil }); err != nil {

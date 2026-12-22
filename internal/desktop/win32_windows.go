@@ -48,9 +48,11 @@ const (
 	productTitle = "飞天小鱿"
 	// Keep native resizing, the system menu and window commands. The app
 	// draws the toolbar over the entire client area without WS_CAPTION.
-	styleFrameless      = 0x820F0000
-	styleMini           = 0x82000000
-	exMini              = 0x00080088
+	styleFrameless = 0x820F0000
+	// The mini window must be restorable from the taskbar after minimizing.
+	// WS_EX_APPWINDOW keeps a taskbar button while preserving layering and pinning.
+	styleMini           = 0x820A0000 // WS_POPUP | WS_CLIPCHILDREN | WS_SYSMENU | WS_MINIMIZEBOX
+	exMini              = 0x000C0008
 	dwmUseDarkMode      = 20
 	dwmCornerPreference = 33
 	dwmBorderColor      = 34
@@ -74,6 +76,7 @@ const (
 	wmTimer             = 0x113
 	swHide              = 0
 	swShow              = 5
+	swMinimize          = 6
 	swRestore           = 9
 	noMoveSize          = 0x13
 	noZOrder            = 4
@@ -301,15 +304,22 @@ func (a *App) show(mini bool) {
 	a.main.Focus()
 	a.notify("view", "")
 }
+func (a *App) requestClose() {
+	// Let the current input handler finish before destroying the window.
+	procPost.Call(a.hwnd, wmClose, 0, 0)
+}
+
+func (a *App) minimize() {
+	a.rememberPosition()
+	procShow.Call(a.hwnd, swMinimize)
+}
+
+// Only explicit visibility toggles (tray, hotkeys) request hiding.
 func (a *App) hide() {
 	a.trayIcon(false)
 	if !a.tray {
-		// A minimized tool window has no taskbar button.
-		if a.mini {
-			a.show(false)
-		}
 		a.notify("warn", "系统托盘不可用，已改为最小化")
-		procShow.Call(a.hwnd, 6)
+		a.minimize()
 		return
 	}
 	a.persistPosition()
