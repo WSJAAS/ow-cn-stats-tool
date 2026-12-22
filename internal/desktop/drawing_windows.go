@@ -682,7 +682,7 @@ func (u *nativeUI) paint() {
 	if !u.a.mini && u.panel != "scan" {
 		factor := 100
 		scale := u.a.prefs.Scale
-		if u.panel == "settings" && u.draft.Scale != "" {
+		if u.panel == "preferences" && u.draft.Scale != "" {
 			scale = u.draft.Scale
 		}
 		switch scale {

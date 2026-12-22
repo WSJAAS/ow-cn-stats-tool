@@ -14,7 +14,7 @@ import (
 	"ow-cn-stats-tool/internal/dashen"
 )
 
-func (u *nativeUI) openAI() { u.openPanel("ai") }
+func (u *nativeUI) openAI() { u.openSettingsPage("ai") }
 
 var aiTableEscapes = strings.NewReplacer("\x00", "", "|", "｜")
 

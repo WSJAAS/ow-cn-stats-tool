@@ -76,21 +76,26 @@ func TestWin32SearchAndSettings(t *testing.T) {
 					if err := click("settings"); err != nil {
 						return err
 					}
-					if err := nativeWait(a, "settings", func(u *nativeUI) bool { return u.edits["keyMain"] != nil }); err != nil {
+					if err := click("preferences"); err != nil {
+						return err
+					}
+					if err := nativeWait(a, "preference editors", func(u *nativeUI) bool {
+						return u.panel == "preferences" && u.edits["keyMain"] != nil && u.edits["keyMini"] != nil
+					}); err != nil {
 						return err
 					}
 					if err := onUI(a, func() error { ui.setValue("keyMain", "Ctrl+Alt+H"); ui.setValue("keyMini", "Ctrl+Shift+M"); return nil }); err != nil {
 						return err
 					}
-					for _, id := range []string{"exitOnClose", "logs", "settings"} {
+					for _, id := range []string{"exitOnClose", "settings", "logs", "settings", "ai", "panelClose", "preferences"} {
 						if err := click(id); err != nil {
 							return err
 						}
 					}
 					return onUI(a, func() error {
 						user.NewProc("UpdateWindow").Call(a.hwnd)
-						if ui.value("keyMain") != "Ctrl+Alt+H" || ui.value("keyMini") != "Ctrl+Shift+M" || !ui.draft.ExitOnClose || a.prefs != config.Default() {
-							return errors.New("logs discarded or saved a draft")
+						if ui.panel != "preferences" || ui.value("keyMain") != "Ctrl+Alt+H" || ui.value("keyMini") != "Ctrl+Shift+M" || !ui.draft.ExitOnClose || a.prefs != config.Default() {
+							return errors.New("visiting logs or AI discarded or saved a preference draft")
 						}
 						return nil
 					})

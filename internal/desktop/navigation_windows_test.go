@@ -87,6 +87,9 @@ func TestWin32BackNavigation(t *testing.T) {
 			if err := nativeShot(u, "back-player"); err != nil {
 				return err
 			}
+			if err := nativeClick(u, "settings"); err != nil {
+				return err
+			}
 			if err := nativeClick(u, "ai"); err != nil {
 				return err
 			}
@@ -98,11 +101,18 @@ func TestWin32BackNavigation(t *testing.T) {
 				return errors.New("forward side button navigated back")
 			}
 			sideClick(a.hwnd, 1)
+			if u.panel != "settings" || u.profile == nil || u.profile.Player.ID != "200" || len(u.stack) != 1 {
+				return errors.New("AI back skipped settings or lost the queried player")
+			}
+			if err := checkBackButton(u, "panelClose"); err != nil {
+				return err
+			}
+			sideClick(a.hwnd, 1)
 			return nil
 		}); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "one back step to peer", func(u *nativeUI) bool {
+		if err := nativeWait(a, "back from settings to peer", func(u *nativeUI) bool {
 			return u.panel == "" && u.profile != nil && u.profile.Player.ID == "200" && len(u.stack) == 1 && u.edits["query"] != nil
 		}); err != nil {
 			return err
@@ -166,13 +176,22 @@ func TestWin32NestedBack(t *testing.T) {
 		if err := click("settings"); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "settings edit", func(u *nativeUI) bool { return u.edits["keyMain"] != nil }); err != nil {
+		if err := click("preferences"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "preference editor", func(u *nativeUI) bool { return u.panel == "preferences" && u.edits["keyMain"] != nil }); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error {
 			u.setValue("keyMain", "Alt+F8")
-			return nativeClick(u, "about")
+			return nil
 		}); err != nil {
+			return err
+		}
+		if err := back("settings", "settings"); err != nil {
+			return err
+		}
+		if err := click("about"); err != nil {
 			return err
 		}
 		if err := click("gallery"); err != nil {
@@ -242,14 +261,17 @@ func TestWin32NestedBack(t *testing.T) {
 		if err := back("settings", "settings"); err != nil {
 			return err
 		}
-		return onUI(a, func() error {
-			if u.value("keyMain") != "Alt+F8" || a.prefs.MainKey != "" {
-				return errors.New("back lost or saved the draft")
-			}
-			if err := checkBackButton(u, "panelClose"); err != nil {
-				return err
-			}
-			return nativeClick(u, "panelClose")
-		})
+		if err := click("preferences"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "nested back preserves the unsaved hotkey", func(u *nativeUI) bool {
+			return u.panel == "preferences" && u.value("keyMain") == "Alt+F8" && a.prefs.MainKey == ""
+		}); err != nil {
+			return err
+		}
+		if err := back("settings", "settings"); err != nil {
+			return err
+		}
+		return back("panelClose", "")
 	})
 }

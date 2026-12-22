@@ -49,7 +49,7 @@ func toolResult(text string, failed bool) object {
 
 func (s *session) call(name string, args object) object {
 	settings := filepath.Join(s.dir, "settings.json")
-	const disabled = "未授权。请在飞天小鱿主窗顶部选择“AI → 开启查询”。"
+	const disabled = "未授权。请在飞天小鱿中选择“设置 → AI 战绩助手 → 开启查询”。"
 	if !config.Load(settings).AllowAI {
 		return toolResult(disabled, true)
 	}

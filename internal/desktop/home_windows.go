@@ -127,64 +127,30 @@ func (u *nativeUI) layout(w, h int) {
 				u.savePrefs(func(p *config.Settings) { p.Collapsed = !p.Collapsed }, nil)
 			})
 		}
-		actionW, themeW := 56, 66
+		const actionW = 64
 		start := max(brand+126, rail+pad)
-		theme := map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[u.a.prefs.Theme]
-		if w < 870 {
-			actionW, themeW, start = 44, 44, brand+44
-			if u.a.prefs.Theme == "system" {
-				theme = "系统"
-			}
+		actions := w - windowActionsWidth - 12 - 2*actionW
+		u.logo(brand, 14, 30)
+		if actions-start < 290 {
+			start = brand + 44
 		} else {
 			u.text(brand+38, 0, 88, top, -17, u.c.ink, productTitle)
 		}
-		actions := w - windowActionsWidth - 10 - 5*actionW - themeW - 40
-		if actions-start < 138 {
-			// Keep the input and its clear control usable on narrow screens
-			// even with both the history back button and the sidebar menu.
-			start = brand + 2
-		} else {
-			u.logo(brand, 14, 30)
-		}
-		end := min(actions-10, start+620)
+		end := min(actions-18, start+620)
 		hint := "战网名#编号"
 		if end-start > 316 {
 			hint = "战网名#编号，或本地昵称、备注"
 		}
 
-		searchW := 58
-		if end-start < 188 {
-			searchW = 32
-		}
+		const searchW = 58
 		u.edit("query", "", hint, start, 12, end-start-searchW-6, 34, false)
 		searchStyle := "active"
 		if u.signedIn || u.query != "" {
 			searchStyle = "primary"
 		}
-		if searchW == 32 {
-			u.iconButton("search", "search", "查询玩家", end-searchW, 12, searchW, 34, "active", 15, u.focusQuery)
-		} else {
-			u.button("search", "查询", end-searchW, 12, searchW, 34, searchStyle, u.focusQuery)
-		}
-		button := func(i int, id, label string, active bool, fn func()) {
-			style := "plain"
-			if active {
-				style = "active"
-			}
-			u.button(id, label, actions+i*actionW, 13, actionW, 32, style, fn)
-		}
-		button(0, "archives", "档案", false, u.openArchives)
-		button(1, "patches", "补丁", false, u.openPatches)
-		button(2, "mini", "小窗", false, func() { u.a.show(true) })
-		pin := "置顶"
-		if u.a.pin {
-			pin = "已置顶"
-		}
-		button(3, "pin", pin, u.a.pin, func() { u.a.pin = !u.a.pin; u.a.applyTop(); u.redraw() })
-		themeX := actions + 4*actionW
-		u.button("theme", theme, themeX, 13, themeW, 32, "plain", u.cycleTheme)
-		u.button("ai", "AI", themeX+themeW, 13, 40, 32, "plain", u.openAI)
-		u.button("settings", "设置", themeX+themeW+40, 13, actionW, 32, "plain", u.openSettings)
+		u.button("search", "查询", end-searchW, 12, searchW, 34, searchStyle, u.focusQuery)
+		u.button("patches", "补丁", actions, 13, actionW, 32, "plain", u.openPatches)
+		u.button("settings", "设置", actions+actionW, 13, actionW, 32, "plain", u.openSettings)
 		if u.profileBusy || u.listBusy || u.detailBusy {
 			if u.useD2D() {
 				u.d2d.fillRoundRectLinear(0, float32(top-2), float32(w), 2, 0, true, []d2dGradientStop{

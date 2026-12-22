@@ -120,11 +120,6 @@ func (u *nativeUI) drawAbout(x, y, w, h int) {
 	u.settingsFooter(x, y, w, h)
 }
 
-func (u *nativeUI) returnPrivacy(saved config.Settings) {
-	u.openPanel("privacy")
-	u.draft = saved
-}
-
 // Apply the privacy choice immediately, without committing any unsaved
 // theme or keyboard changes. On a write failure the server restores prefs.
 func (u *nativeUI) toggleArchive() {

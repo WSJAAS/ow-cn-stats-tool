@@ -99,7 +99,10 @@ func TestWin32AIWindow(t *testing.T) {
 	nativeRun(t, nil, mockReports{}, func(a *App) error {
 		u := a.main.(*nativeUI)
 		click := func(id string) error { return onUI(a, func() error { return nativeClick(u, id) }) }
-		if err := nativeWait(a, "AI entry", func(u *nativeUI) bool { return u.edits["query"] != nil }); err != nil {
+		if err := nativeWait(a, "home", func(u *nativeUI) bool { return u.edits["query"] != nil }); err != nil {
+			return err
+		}
+		if err := click("settings"); err != nil {
 			return err
 		}
 		if err := click("ai"); err != nil {
@@ -157,6 +160,14 @@ func TestWin32AIWindow(t *testing.T) {
 					return err
 				}
 			}
+		}
+		if err := click("panelClose"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "AI returns to settings", func(u *nativeUI) bool {
+			return u.panel == "settings" && !a.prefs.AllowAI
+		}); err != nil {
+			return err
 		}
 		if err := click("panelClose"); err != nil {
 			return err

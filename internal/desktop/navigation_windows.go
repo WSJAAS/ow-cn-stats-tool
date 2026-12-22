@@ -31,7 +31,7 @@ func (u *nativeUI) goBack() {
 		u.archiveBack()
 	case "gallery":
 		u.closeGallery()
-	case "privacy", "about", "logs":
+	case "preferences", "ai", "privacy", "about", "logs":
 		u.openSettings()
 	case "":
 		switch {

@@ -43,11 +43,14 @@ func checkNativeFrame(u *nativeUI, activate string) error {
 	}
 	want := map[string]uintptr{"windowDrag": htCaption, "windowMax": htMaxButton, "windowMin": htClient, "windowClose": htClient}
 	if u.panel == "" {
-		for _, id := range []string{"edit-query", "search", "settings", "mini", "ai", "archives", "patches", "theme", "pin"} {
+		for _, id := range []string{"edit-query", "search", "settings", "patches"} {
 			want[id] = htClient
 		}
 	} else if u.panel == "settings" {
 		want["panelClose"] = htClient
+	} else if u.panel == "preferences" {
+		want["theme-system"] = htClient
+		want["settings"] = htClient
 	}
 	var screen, client uintptr
 	for _, t := range u.hits {
@@ -55,12 +58,8 @@ func checkNativeFrame(u *nativeUI, activate string) error {
 		if !needed {
 			continue
 		}
-		if t.id == "theme" {
-			label := "跟随系统"
-			if u.area.w < 870 {
-				label = "系统"
-			}
-			if err := checkThemeWidth(u, t.w, label); err != nil {
+		if t.id == "theme-system" {
+			if err := checkThemeWidth(u, t.w, themeName("system")); err != nil {
 				return err
 			}
 		}
@@ -122,7 +121,7 @@ func TestWin32IntegratedFrame(t *testing.T) {
 		u := a.main.(*nativeUI)
 		const draft = "未提交的搜索"
 		click := func(id string) error { return onUI(a, func() error { return nativeClick(u, id) }) }
-		if err := nativeWait(a, "main toolbar", func(u *nativeUI) bool { return u.edits["query"] != nil && a.tray }); err != nil {
+		if err := nativeWait(a, "main toolbar", func(u *nativeUI) bool { return u.edits["query"] != nil && a.tray == expectTestTray() }); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error {
@@ -152,6 +151,9 @@ func TestWin32IntegratedFrame(t *testing.T) {
 		if err := click("settings"); err != nil {
 			return err
 		}
+		if err := click("preferences"); err != nil {
+			return err
+		}
 		if err := onUI(a, func() error {
 			if err := checkNativeFrame(u, ""); err != nil {
 				return err
@@ -166,10 +168,10 @@ func TestWin32IntegratedFrame(t *testing.T) {
 		}
 		if err := onUI(a, func() error {
 			a.show(false)
-			if u.panel != "settings" || u.value("keyMain") != "Alt+F9" {
+			if u.panel != "preferences" || u.value("keyMain") != "Alt+F9" {
 				return errors.New("minimize lost the settings draft")
 			}
-			return nativeClick(u, "panelClose")
+			return nativeClick(u, "settings")
 		}); err != nil {
 			return err
 		}
@@ -198,6 +200,11 @@ func TestWin32IntegratedFrame(t *testing.T) {
 			return nativeClick(u, "windowClose")
 		}); err != nil {
 			return err
+		}
+		if !expectTestTray() {
+			return nativeWait(a, "minimize without a tray", func(*nativeUI) bool {
+				return !a.tray && shown(a.hwnd) && first(procIsIconic.Call(a.hwnd)) != 0
+			})
 		}
 		return nativeWait(a, "close to tray", func(*nativeUI) bool { return !shown(a.hwnd) && a.tray })
 	})

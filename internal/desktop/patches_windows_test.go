@@ -222,7 +222,7 @@ func TestPatchToolbarNarrow(t *testing.T) {
 		u.area = region{0, 0, width, 421}
 		u.layout(width, 421)
 		u.drawWindowButtons(width)
-		for _, id := range []string{"back", "collapse", "edit-query", "clearQuery", "search", "archives", "patches", "mini", "settings", "windowMin"} {
+		for _, id := range []string{"back", "collapse", "edit-query", "clearQuery", "search", "patches", "settings", "windowMin"} {
 			idx := slices.IndexFunc(u.hits, func(h target) bool { return h.id == id })
 			if idx < 0 {
 				t.Fatalf("missing %s at %d", id, width)
@@ -230,6 +230,11 @@ func TestPatchToolbarNarrow(t *testing.T) {
 			h := u.hits[idx]
 			if u.at(h.x+h.w/2, h.y+h.h/2).id != id {
 				t.Fatalf("covered %s at %d", id, width)
+			}
+		}
+		for _, id := range []string{"archives", "mini", "pin", "theme", "ai"} {
+			if slices.ContainsFunc(u.hits, func(h target) bool { return h.id == id }) {
+				t.Fatalf("unexpected toolbar control %s at %d", id, width)
 			}
 		}
 	}

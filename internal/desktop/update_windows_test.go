@@ -129,7 +129,15 @@ func TestWin32UpdateReminder(t *testing.T) {
 		if err := onUI(a, func() error { u.notice = ""; return nativeShot(u, "update-home") }); err != nil {
 			return err
 		}
+		if err := click("settings"); err != nil {
+			return err
+		}
 		if err := click("mini"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "switch from settings to mini with a pending reminder", func(u *nativeUI) bool {
+			return a.mini && u.mini && u.panel == "" && u.updates.showBanner()
+		}); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error { return nativeShot(u, "update-mini") }); err != nil {
@@ -192,8 +200,14 @@ func TestWin32UpdateDisableDuringRequest(t *testing.T) {
 			if err := nativeClick(u, "settings"); err != nil {
 				return err
 			}
+			if err := nativeClick(u, "preferences"); err != nil {
+				return err
+			}
 			user.NewProc("UpdateWindow").Call(a.hwnd)
 			u.setValue("keyMain", "Alt+F9")
+			if err := nativeClick(u, "settings"); err != nil {
+				return err
+			}
 			if err := nativeClick(u, "about"); err != nil {
 				return err
 			}
@@ -215,8 +229,21 @@ func TestWin32UpdateDisableDuringRequest(t *testing.T) {
 			return err
 		}
 		f.tags <- "v98.0.0"
-		return nativeWait(a, "manual check after cancellation", func(u *nativeUI) bool {
+		if err := nativeWait(a, "manual check after cancellation", func(u *nativeUI) bool {
 			return u.updates.latest == "v98.0.0" && f.calls.Load() == 2
+		}); err != nil {
+			return err
+		}
+		if err := onUI(a, func() error {
+			if err := nativeClick(u, "settings"); err != nil {
+				return err
+			}
+			return nativeClick(u, "preferences")
+		}); err != nil {
+			return err
+		}
+		return nativeWait(a, "update checks preserve the preference draft", func(u *nativeUI) bool {
+			return u.panel == "preferences" && u.value("keyMain") == "Alt+F9" && a.prefs.MainKey == "" && a.prefs.DisableUpdateCheck
 		})
 	})
 }

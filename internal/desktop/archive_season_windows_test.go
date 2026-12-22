@@ -79,10 +79,15 @@ func TestWin32ArchiveSeasonFilter(t *testing.T) {
 				return nil
 			})
 		}
+		if err := click("settings"); err != nil {
+			return err
+		}
 		if err := click("archives"); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "archive list", func(u *nativeUI) bool { return !u.panelBusy && len(u.records.people) == 1 }); err != nil {
+		if err := nativeWait(a, "archive list", func(u *nativeUI) bool {
+			return u.panel == "archives" && !u.panelBusy && len(u.records.people) == 1
+		}); err != nil {
 			return err
 		}
 		if err := click("archive-735"); err != nil {
@@ -141,8 +146,16 @@ func TestWin32ArchiveSeasonFilter(t *testing.T) {
 		if err := click("archiveBack"); err != nil {
 			return err
 		}
-		return nativeWait(a, "cleared season on back", func(u *nativeUI) bool {
-			return !u.panelBusy && u.records.id == "" && u.records.season == "" && len(u.records.people) == 1
+		if err := nativeWait(a, "cleared season on back", func(u *nativeUI) bool {
+			return u.panel == "archives" && !u.panelBusy && u.records.id == "" && u.records.season == "" && len(u.records.people) == 1
+		}); err != nil {
+			return err
+		}
+		if err := onUI(a, func() error { sideClick(a.hwnd, 1); return nil }); err != nil {
+			return err
+		}
+		return nativeWait(a, "mouse back from offline archive list to settings", func(u *nativeUI) bool {
+			return u.panel == "settings" && !u.signedIn && u.profile == nil
 		})
 	})
 }

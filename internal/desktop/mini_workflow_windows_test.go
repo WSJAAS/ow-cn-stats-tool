@@ -89,6 +89,9 @@ func TestWin32MiniWorkflow(t *testing.T) {
 		if err := miniSignIn(a); err != nil {
 			return err
 		}
+		if err := click("settings"); err != nil {
+			return err
+		}
 		for _, step := range []struct {
 			button, mode, role, shot string
 			ids                      [3]string
@@ -116,7 +119,7 @@ func TestWin32MiniWorkflow(t *testing.T) {
 			}
 			if err := nativeWait(a, step.button, func(u *nativeUI) bool {
 				rows := u.miniMatches()
-				if !u.mini || u.listBusy || u.motion.armed || u.mode != step.mode || u.miniRole != step.role || len(rows) != 3 {
+				if !u.mini || u.panel != "" || u.listBusy || u.motion.armed || u.mode != step.mode || u.miniRole != step.role || len(rows) != 3 {
 					return false
 				}
 				for i, row := range rows {
@@ -189,7 +192,9 @@ func TestWin32MiniWorkflow(t *testing.T) {
 		if err := click("main"); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "main window", func(u *nativeUI) bool { return !u.mini && u.mode == "sport" && u.page == 1 }); err != nil {
+		if err := nativeWait(a, "back to main report", func(u *nativeUI) bool {
+			return !u.mini && u.panel == "" && u.mode == "sport" && u.page == 1
+		}); err != nil {
 			return err
 		}
 		if err := wheelToEnd(a); err != nil {
@@ -204,12 +209,15 @@ func TestWin32MiniWorkflow(t *testing.T) {
 			return err
 		}
 		var before []reportRow
-		if err := onUI(a, func() error { before = slices.Clone(u.rows); return nativeClick(u, "mini") }); err != nil {
+		if err := onUI(a, func() error { before = slices.Clone(u.rows); return nativeClick(u, "settings") }); err != nil {
+			return err
+		}
+		if err := click("mini"); err != nil {
 			return err
 		}
 		if err := nativeWait(a, "first page in mini", func(u *nativeUI) bool {
 			rows := u.miniMatches()
-			return u.mini && !u.motion.armed && len(rows) == 3 && rows[0].ID == "10"
+			return u.mini && u.panel == "" && !u.motion.armed && len(rows) == 3 && rows[0].ID == "10"
 		}); err != nil {
 			return err
 		}
@@ -217,7 +225,7 @@ func TestWin32MiniWorkflow(t *testing.T) {
 			return err
 		}
 		if err := nativeWait(a, "first page scoreboard", func(u *nativeUI) bool {
-			return !u.mini && u.detail != nil && u.detail.ID == "10" && !u.motion.armed
+			return !u.mini && u.panel == "" && u.detail != nil && u.detail.ID == "10" && !u.motion.armed
 		}); err != nil {
 			return err
 		}
@@ -257,7 +265,7 @@ func TestWin32MiniRecovery(t *testing.T) {
 		if err := miniSignIn(a); err != nil {
 			return err
 		}
-		for _, id := range []string{"mini", "miniRole-tank"} {
+		for _, id := range []string{"settings", "mini", "miniRole-tank"} {
 			if err := click(id); err != nil {
 				return err
 			}

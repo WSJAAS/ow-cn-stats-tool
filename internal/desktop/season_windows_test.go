@@ -186,18 +186,29 @@ func TestWin32SeasonSwitch(t *testing.T) {
 		if !wire.refreshed.Load() {
 			return fmt.Errorf("refresh lost page, season or mode")
 		}
+		if err := click("settings"); err != nil {
+			return err
+		}
 		if err := click("mini"); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error {
-			if !strings.Contains(u.miniSummary(), "S25") || len(u.miniMatches()) != 1 || u.miniMatches()[0].ID != "25-leisure-1" {
+			if !u.mini || u.panel != "" || !strings.Contains(u.miniSummary(), "S25") || len(u.miniMatches()) != 1 || u.miniMatches()[0].ID != "25-leisure-1" {
 				return fmt.Errorf("incorrect mini season")
 			}
 			return nativeShot(u, "season-mini")
 		}); err != nil {
 			return err
 		}
-		for _, id := range []string{"main", "season", "season-20"} {
+		if err := click("main"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "mini returns to historical report", func(u *nativeUI) bool {
+			return !u.mini && u.panel == "" && u.season() == "25" && u.mode == "leisure" && u.page == 2
+		}); err != nil {
+			return err
+		}
+		for _, id := range []string{"season", "season-20"} {
 			if err := click(id); err != nil {
 				return err
 			}

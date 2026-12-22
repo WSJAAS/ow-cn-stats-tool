@@ -13,6 +13,56 @@ import (
 	"ow-cn-stats-tool/internal/config"
 )
 
+// Also exercise the fallback painter at the smallest logical client size,
+// without a live account, an interactive desktop or a shell notification area.
+func TestSettingsMenuAtMinimumSize(t *testing.T) {
+	u := patchCanvas(t)
+	u.a.prefs = config.Default()
+	u.signedIn = true
+	u.account = "设置测试#1234"
+	u.query = "还没提交的搜索"
+	u.openSettings()
+	for _, palette := range []palette{lightColors, darkColors} {
+		u.c = palette
+		check := func(ids ...string) {
+			t.Helper()
+			u.hits = nil
+			u.area = region{0, 0, 672, 421}
+			u.drawPanel(672, 421)
+			u.drawWindowButtons(672)
+			for _, id := range ids {
+				i := slices.IndexFunc(u.hits, func(h target) bool { return h.id == id && h.run != nil })
+				if i < 0 {
+					t.Fatalf("missing %s in %s", id, u.panel)
+				}
+				h := u.hits[i]
+				if h.h < 26 || u.at(h.x+h.w/2, h.y+h.h/2).id != id {
+					t.Fatalf("covered %s in %s", id, u.panel)
+				}
+			}
+		}
+		check("manual", "check", "logout", "archives", "ai", "mini", "pin", "preferences", "privacy", "logs", "about", "exit", "panelClose")
+		u.openSettingsPage("preferences")
+		check("settings", "theme-system", "theme-light", "theme-dark", "selScale", "selOpacity", "edit-keyMain", "edit-keyMini", "exitOnClose", "reduceMotion", "resetSettings", "saveSettings")
+		u.setValue("keyMain", "Alt+F9")
+		u.draft.Theme = "dark"
+		u.goBack()
+		u.openAI()
+		u.goBack()
+		if u.panel != "settings" || u.draft.MainKey != "Alt+F9" || u.draft.Theme != "dark" || !preferencesChanged(u.draft, u.a.prefs) || u.a.prefs != config.Default() {
+			t.Fatal("return from AI overwrote the preference draft")
+		}
+		u.goBack()
+		if u.panel != "" || u.query != "还没提交的搜索" {
+			t.Fatal("lost original search")
+		}
+		u.openSettings()
+		if u.draft != u.a.prefs {
+			t.Fatal("discarded draft survived closing settings")
+		}
+	}
+}
+
 func TestAboutVersionResource(t *testing.T) {
 	if v := executableVersion(filepath.Join(t.TempDir(), "absent.exe")); v != "开发构建" {
 		t.Fatalf("unexpected fallback: %q", v)
@@ -63,13 +113,42 @@ func TestWin32SettingsDetails(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		if err := checkControls("settings-compact", "privacy", "logs", "about", "saveSettings", "resetSettings", "reduceMotion", "selOpacity"); err != nil {
+		if err := checkControls("settings-compact", "panelClose", "manual", "exit", "archives", "ai", "mini", "pin", "preferences", "privacy", "logs", "about"); err != nil {
+			return err
+		}
+		for _, want := range []bool{true, false} {
+			if err := click("pin"); err != nil {
+				return err
+			}
+			if err := onUI(a, func() error {
+				exStyle := first(user.NewProc("GetWindowLongPtrW").Call(a.hwnd, ^uintptr(19)))
+				if a.pin != want || (exStyle&8 != 0) != want || u.panel != "settings" {
+					return fmt.Errorf("pin=%v, extended style=%x, settings panel=%s", a.pin, exStyle, u.panel)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		if err := onUI(a, func() error {
+			if u.panel != "settings" || u.edits["keyMain"] != nil || u.edits["keyMini"] != nil ||
+				slices.ContainsFunc(u.hits, func(hit target) bool { return hit.id == "saveSettings" || hit.id == "resetSettings" }) {
+				return fmt.Errorf("preference editors or actions leaked into settings home")
+			}
+			return nativeClick(u, "preferences")
+		}); err != nil {
+			return err
+		}
+		if err := checkControls("preferences-compact", "settings", "saveSettings", "resetSettings", "reduceMotion", "selOpacity", "theme-system", "theme-light", "theme-dark", "selScale", "exitOnClose"); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error { u.setValue("keyMain", "Ctrl+Alt+H"); u.draft.Opacity = 75; return nil }); err != nil {
 			return err
 		}
 		if err := click("reduceMotion"); err != nil {
+			return err
+		}
+		if err := click("settings"); err != nil {
 			return err
 		}
 		if err := click("about"); err != nil {
@@ -100,21 +179,31 @@ func TestWin32SettingsDetails(t *testing.T) {
 		if err := click("settings"); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "return to settings", func(u *nativeUI) bool {
-			return u.panel == "settings" && u.value("keyMain") == "Ctrl+Alt+H" && u.draft.ReduceMotion && u.draft.Opacity == 75
+		if err := click("preferences"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "return to preferences", func(u *nativeUI) bool {
+			return u.panel == "preferences" && u.value("keyMain") == "Ctrl+Alt+H" && u.draft.ReduceMotion && u.draft.Opacity == 75
 		}); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error { u.setValue("keyMain", ""); return nativeClick(u, "saveSettings") }); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "saved appearance", func(u *nativeUI) bool { return !u.saving && u.panel == "" }); err != nil {
+		if err := nativeWait(a, "saved appearance returns to settings", func(u *nativeUI) bool {
+			return !u.saving && u.panel == "settings" && u.edits["keyMain"] == nil && u.edits["keyMini"] == nil
+		}); err != nil {
 			return err
 		}
 		stored = config.Load(filepath.Join(a.dir, "settings.json"))
-		if !stored.ReduceMotion || !stored.DisableArchive || stored.Opacity != 75 {
+		if !stored.ReduceMotion || !stored.DisableArchive || stored.Opacity != 75 || stored.MainKey != "" {
 			return fmt.Errorf("settings mismatch: %+v", stored)
 		}
-		return nil
+		if err := click("panelClose"); err != nil {
+			return err
+		}
+		return nativeWait(a, "settings returns to the player search", func(u *nativeUI) bool {
+			return u.panel == "" && u.edits["query"] != nil
+		})
 	})
 }

@@ -37,14 +37,20 @@ func TestWin32Gallery(t *testing.T) {
 		if err := click("settings"); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "settings editors", func(u *nativeUI) bool { return u.edits["keyMini"] != nil }); err != nil {
+		if err := click("preferences"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "preference editors", func(u *nativeUI) bool { return u.panel == "preferences" && u.edits["keyMini"] != nil }); err != nil {
 			return err
 		}
 		if err := onUI(a, func() error {
 			u.setValue("keyMini", "Alt+F9")
 			u.draft.Opacity = 85
-			return nativeClick(u, "about")
+			return nativeClick(u, "settings")
 		}); err != nil {
+			return err
+		}
+		if err := click("about"); err != nil {
 			return err
 		}
 		if err := click("gallery"); err != nil {
@@ -75,15 +81,24 @@ func TestWin32Gallery(t *testing.T) {
 		if err := click("settings"); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "restore settings draft", func(u *nativeUI) bool {
-			return u.panel == "settings" && u.value("keyMini") == "Alt+F9" && u.draft.Opacity == 85
+		if err := click("preferences"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "restore preferences after leaving gallery", func(u *nativeUI) bool {
+			return u.panel == "preferences" && u.value("keyMini") == "Alt+F9" && u.draft.Opacity == 85 && a.prefs.MiniKey == "" && a.prefs.Opacity == 100
 		}); err != nil {
+			return err
+		}
+		if err := click("settings"); err != nil {
 			return err
 		}
 		if err := click("panelClose"); err != nil {
 			return err
 		}
 		return onUI(a, func() error {
+			if u.panel != "" {
+				return fmt.Errorf("closing settings left panel %q open", u.panel)
+			}
 			r := bounds(a.hwnd)
 			r.Right = r.Left + scale(720, dpiOf(a.hwnd))
 			r.Bottom = r.Top + scale(520, dpiOf(a.hwnd))

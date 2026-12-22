@@ -33,7 +33,7 @@ func TestWin32ArchiveWorkflow(t *testing.T) {
 		}
 		list := func(count int) error {
 			return nativeWait(a, "archive list", func(u *nativeUI) bool {
-				return u.panel == "archives" && u.edits["archiveName"] != nil && len(u.records.people) == count
+				return u.panel == "archives" && !u.panelBusy && u.edits["archiveName"] != nil && len(u.records.people) == count
 			})
 		}
 		card := func(id string, total int) error {
@@ -63,6 +63,9 @@ func TestWin32ArchiveWorkflow(t *testing.T) {
 			return err
 		}
 		if err := ready("12345"); err != nil {
+			return err
+		}
+		if err := click("settings"); err != nil {
 			return err
 		}
 		if err := click("archives"); err != nil {
@@ -118,6 +121,14 @@ func TestWin32ArchiveWorkflow(t *testing.T) {
 		if err := click("panelClose"); err != nil {
 			return err
 		}
+		if err := nativeWait(a, "archive list returns to settings", func(u *nativeUI) bool {
+			return u.panel == "settings" && u.edits["archiveName"] == nil
+		}); err != nil {
+			return err
+		}
+		if err := click("panelClose"); err != nil {
+			return err
+		}
 		if err := ready("12345"); err != nil {
 			return err
 		}
@@ -137,6 +148,9 @@ func TestWin32ArchiveWorkflow(t *testing.T) {
 			return err
 		}
 		if err := nativeWait(a, "manual save", func(u *nativeUI) bool { return !u.savingArchive }); err != nil {
+			return err
+		}
+		if err := click("settings"); err != nil {
 			return err
 		}
 		if err := click("archives"); err != nil {
@@ -207,11 +221,16 @@ func TestWin32OfflineArchive(t *testing.T) {
 			r.Right = r.Left + scale(720, dpiOf(a.hwnd))
 			r.Bottom = r.Top + scale(520, dpiOf(a.hwnd))
 			relocate(a.hwnd, r, 0)
-			return nativeClick(u, "archives")
+			return nativeClick(u, "settings")
 		}); err != nil {
 			return err
 		}
-		if err := nativeWait(a, "offline list", func(u *nativeUI) bool { return !u.signedIn && len(u.records.people) == 1 }); err != nil {
+		if err := click("archives"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "offline list", func(u *nativeUI) bool {
+			return u.panel == "archives" && !u.panelBusy && !u.signedIn && len(u.records.people) == 1
+		}); err != nil {
 			return err
 		}
 		if err := click("archive-735"); err != nil {

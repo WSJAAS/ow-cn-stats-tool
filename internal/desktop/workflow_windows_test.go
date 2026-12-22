@@ -98,6 +98,11 @@ func nativeWait(a *App, what string, ready func(*nativeUI) bool) error {
 	}
 }
 
+// A private test desktop has no Explorer notification area. Keep the
+// default interactive test strict and opt into the taskbar fallback only
+// when explicitly running the suite without a system tray.
+func expectTestTray() bool { return os.Getenv("OW_TEST_NO_TRAY") != "1" }
+
 func TestWin32Workflow(t *testing.T) {
 	initial := config.Default()
 	initial.Theme = "light"
@@ -106,7 +111,9 @@ func TestWin32Workflow(t *testing.T) {
 		click := func(id string) error { return onUI(a, func() error { return nativeClick(u, id) }) }
 		shot := func(name string) error { return onUI(a, func() error { return nativeShot(u, name) }) }
 		run := func(f func()) error { return onUI(a, func() error { f(); u.redraw(); return nil }) }
-		if e := nativeWait(a, "native entry", func(u *nativeUI) bool { return u.edits["query"] != nil && u.a.tray && shown(a.hwnd) }); e != nil {
+		if e := nativeWait(a, "native entry", func(u *nativeUI) bool {
+			return u.edits["query"] != nil && u.a.tray == expectTestTray() && shown(a.hwnd)
+		}); e != nil {
 			return e
 		}
 		if e := onUI(a, func() error {
@@ -165,14 +172,20 @@ func TestWin32Workflow(t *testing.T) {
 			return e
 		}
 		if e := nativeWait(a, "late profile keeps panel", func(u *nativeUI) bool {
-			return !u.profileBusy && !u.listBusy && u.panel == "settings" && u.edits["keyMain"] != nil
+			return !u.profileBusy && !u.listBusy && u.panel == "settings"
 		}); e != nil {
+			return e
+		}
+		if e := click("preferences"); e != nil {
 			return e
 		}
 		if e := click("saveSettings"); e != nil {
 			return e
 		}
-		if e := nativeWait(a, "saved settings", func(u *nativeUI) bool { return !u.saving && u.panel == "" }); e != nil {
+		if e := nativeWait(a, "saved settings", func(u *nativeUI) bool { return !u.saving && u.panel == "settings" }); e != nil {
+			return e
+		}
+		if e := click("panelClose"); e != nil {
 			return e
 		}
 		if e := click("favorite"); e != nil {
@@ -251,6 +264,9 @@ func TestWin32Workflow(t *testing.T) {
 		if e := nativeWait(a, "both filters cleared", func(ui *nativeUI) bool { return ui.hero == "" && ui.result == "" }); e != nil {
 			return e
 		}
+		if e := click("settings"); e != nil {
+			return e
+		}
 		if e := click("mini"); e != nil {
 			return e
 		}
@@ -302,13 +318,15 @@ func TestWin32Workflow(t *testing.T) {
 		if e := click("settings"); e != nil {
 			return e
 		}
+		for _, id := range []string{"preferences", "theme-dark", "saveSettings"} {
+			if e := click(id); e != nil {
+				return e
+			}
+		}
+		if e := nativeWait(a, "theme", func(u *nativeUI) bool { return u.a.dark && !u.saving && u.panel == "settings" }); e != nil {
+			return e
+		}
 		if e := click("panelClose"); e != nil {
-			return e
-		}
-		if e := click("theme"); e != nil {
-			return e
-		}
-		if e := nativeWait(a, "theme", func(u *nativeUI) bool { return u.a.dark && !u.saving }); e != nil {
 			return e
 		}
 		if e := run(func() {

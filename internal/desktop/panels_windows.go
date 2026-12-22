@@ -45,8 +45,9 @@ func (u *nativeUI) openSettings() {
 		return
 	}
 	next := u.a.prefs
-	if u.panel == "logs" || u.panel == "privacy" || u.panel == "about" {
-		next = u.draft
+	switch u.panel {
+	case "preferences", "logs", "privacy", "about", "ai":
+		next = u.settingsDraft()
 	}
 	u.openPanel("settings")
 	u.draft = next
@@ -54,7 +55,11 @@ func (u *nativeUI) openSettings() {
 
 func (u *nativeUI) settingsDraft() config.Settings {
 	draft := u.draft
-	draft.MainKey, draft.MiniKey = u.value("keyMain"), u.value("keyMini")
+	// Only the preferences page owns the editors. Opening any sibling must
+	// carry the draft through without replacing it with absent controls.
+	if u.panel == "preferences" && u.edits["keyMain"] != nil && u.edits["keyMini"] != nil {
+		draft.MainKey, draft.MiniKey = u.value("keyMain"), u.value("keyMini")
+	}
 	return draft
 }
 
@@ -109,9 +114,9 @@ func (u *nativeUI) submitPanel() {
 	switch u.panel {
 	case "season":
 		u.submitSeason()
-	case "settings":
-		p := u.draft
-		p.MainKey, p.MiniKey = strings.TrimSpace(u.value("keyMain")), strings.TrimSpace(u.value("keyMini"))
+	case "preferences":
+		p := u.settingsDraft()
+		p.MainKey, p.MiniKey = strings.TrimSpace(p.MainKey), strings.TrimSpace(p.MiniKey)
 		if err := p.Check(); err != nil {
 			u.panelFeedback(err.Error(), true)
 			return
@@ -132,8 +137,9 @@ func (u *nativeUI) submitPanel() {
 				u.panelFeedback(err.Error(), true)
 				return
 			}
-			u.closePanels()
-			u.toast("已保存设置")
+			u.openPanel("settings")
+			u.draft = u.a.prefs
+			u.panelFeedback("已保存设置", false)
 		})
 	case "manual":
 		u.submitCredential()
@@ -226,13 +232,15 @@ func (u *nativeUI) drawPanel(w, h int) {
 	case "season":
 		title, width, height = "选择赛季", 580, 384
 	case "ai":
-		title, width, height = "AI 战绩助手", 720, 460
+		title, width, height = "设置  /  AI 战绩助手", 720, 460
 	case "settings":
-		title, width, height = "账号与设置", 720, 494
+		title, width, height = "设置", 740, 488
+	case "preferences":
+		title, width, height = "设置  /  主题、窗口与热键", 720, 460
 	case "privacy":
-		title, width, height = "数据与隐私", 720, 460
+		title, width, height = "设置  /  数据与隐私", 720, 460
 	case "about":
-		title, width, height = "关于"+productTitle, 720, 460
+		title, width, height = "设置  /  关于与更新", 720, 460
 	case "manual":
 		title, width, height = "登录网易大神", 590, 400
 		if u.loginTarget != nil {
@@ -241,7 +249,7 @@ func (u *nativeUI) drawPanel(w, h int) {
 	case "note":
 		title, width, height = "编辑备注", 484, 218
 	case "logs":
-		title, width, height = "诊断日志", 910, 710
+		title, width, height = "设置  /  诊断日志", 910, 710
 	default:
 		return
 	}
@@ -258,7 +266,7 @@ func (u *nativeUI) drawPanel(w, h int) {
 	x, y, width, height = x+20, y+12, width-40, height-28
 	id := "panelClose"
 	switch u.panel {
-	case "logs", "about", "privacy":
+	case "preferences", "logs", "about", "privacy":
 		id = "settings"
 	}
 	u.backButton(id, x, y)
@@ -273,6 +281,8 @@ func (u *nativeUI) drawPanel(w, h int) {
 		u.drawAI(x, y, width, height)
 	case "settings":
 		u.drawSettings(x, y, width, height)
+	case "preferences":
+		u.drawPreferences(x, y, width, height)
 	case "privacy":
 		u.drawPrivacy(x, y, width, height)
 	case "about":
@@ -342,7 +352,7 @@ func (u *nativeUI) settingChoice(id string, x, y, w int, selected *string, value
 	})
 }
 
-func (u *nativeUI) drawSettings(x, y, w, h int) {
+func (u *nativeUI) drawAccount(x, y, w int) {
 	name := "未登录"
 	manualX := x + w - 182
 	if u.signedIn {
@@ -370,20 +380,28 @@ func (u *nativeUI) drawSettings(x, y, w, h int) {
 	}
 	u.text(x, y, nameWidth, 22, -16, u.c.ink, name)
 	u.text(x, y+22, manualX-x-8, 21, 13, u.c.muted, "网易大神 · 国服")
+}
+
+func (u *nativeUI) drawPreferences(x, y, w, h int) {
 	// At the minimum size the interior is 608 × 325 logical pixels.
 	gap := max(0, (h-325)/5)
-	yy := y + 49 + gap
-	col := (w - 24) / 3
-	second, third := x+col+12, x+2*(col+12)
-	u.text(x, yy, col, 22, -14, u.c.ink, "外观")
-	u.text(second, yy, col, 22, -14, u.c.ink, "界面缩放")
-	u.text(third, yy, col, 22, -14, u.c.ink, "小窗不透明度")
-	u.settingChoice("selTheme", x, yy+25, col, &u.draft.Theme, []string{"system", "light", "dark"}, []string{"跟随系统", "浅色", "深色"})
-	u.settingChoice("selScale", second, yy+25, col, &u.draft.Scale, []string{"auto", "compact", "standard", "large"}, []string{"自动适配", "紧凑（小屏）", "标准（100%）", "舒适（高分屏）"})
-	u.button("selOpacity", fmt.Sprintf("%d%%   ▾", u.draft.Opacity), third, yy+25, col, 32, "soft", u.selectOpacity)
-	yy += 64 + gap
-	col = (w - 12) / 2
-	second = x + col + 12
+	yy := y + 4 + gap
+	u.text(x, yy, 120, 34, -15, u.c.ink, "界面主题")
+	for i, key := range []string{"system", "light", "dark"} {
+		style := "soft"
+		if u.draft.Theme == key {
+			style = "active"
+		}
+		u.button("theme-"+key, themeName(key), x+w-310+i*106, yy, 98, 34, style, func() { u.draft.Theme = key; u.redraw() })
+	}
+	yy += 46 + gap
+	col := (w - 20) / 2
+	second := x + col + 20
+	u.text(x, yy, col, 22, -14, u.c.ink, "界面缩放")
+	u.text(second, yy, col, 22, -14, u.c.ink, "小窗不透明度")
+	u.settingChoice("selScale", x, yy+25, col, &u.draft.Scale, []string{"auto", "compact", "standard", "large"}, []string{"自动适配", "紧凑（小屏）", "标准（100%）", "舒适（高分屏）"})
+	u.button("selOpacity", fmt.Sprintf("%d%%   ▾", u.draft.Opacity), second, yy+25, col, 32, "soft", u.selectOpacity)
+	yy += 68 + gap
 	u.text(x, yy, col, 22, -14, u.c.ink, "主窗热键")
 	u.text(second, yy, col, 22, -14, u.c.ink, "小窗热键")
 	u.edit("keyMain", u.draft.MainKey, "例如 Ctrl+Shift+O", x, yy+25, col, 32, false)
@@ -393,7 +411,7 @@ func (u *nativeUI) drawSettings(x, y, w, h int) {
 	} else {
 		u.text(x, yy+60, w, 22, 13, u.c.muted, "热键在其他应用中也有效，留空即可关闭。")
 	}
-	yy += 86 + gap
+	yy += 94 + gap
 	u.text(x, yy, 92, 32, -14, u.c.ink, "关闭主窗时")
 	for i, label := range []string{"收到托盘", "退出程序"} {
 		style := "soft"
@@ -411,11 +429,7 @@ func (u *nativeUI) drawSettings(x, y, w, h int) {
 		bw := (col - 98) / 2
 		u.button([]string{"systemMotion", "reduceMotion"}[i], label, second+94+i*(bw+4), yy, bw, 32, style, func() { u.draft.ReduceMotion = i == 1; u.redraw() })
 	}
-	yy += 44 + gap
-	for i, item := range [][2]string{{"privacy", "数据与隐私"}, {"logs", "诊断日志"}, {"about", "关于"}} {
-		u.button(item[0], item[1], x+114*i, yy, 106, 32, "soft", func() { u.openSettingsPage(item[0]) })
-	}
-	u.button("exit", "立即退出", x+w-96, yy, 96, 32, "plain", u.a.quit)
+	u.text(x, yy+37, w, 23, 12, u.c.muted, "返回上一级会保留草稿，点“保存设置”后生效。")
 	u.box(x, y+h-43, w, 1, 0, u.c.edge)
 	u.button("resetSettings", "恢复默认", x, y+h-36, 92, 36, "plain", u.resetSettings)
 	u.panelSubmitButton(x+104, y+h-36, w-104, "saveSettings", "保存设置")

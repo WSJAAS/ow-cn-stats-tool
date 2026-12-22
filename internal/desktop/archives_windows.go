@@ -11,7 +11,6 @@ import (
 
 	"ow-cn-stats-tool/internal/api"
 	"ow-cn-stats-tool/internal/archive"
-	"ow-cn-stats-tool/internal/config"
 	"ow-cn-stats-tool/internal/dashen"
 )
 
@@ -24,7 +23,7 @@ type archiveView struct {
 	season                                string // Empty includes older matches without a recorded season.
 	page, listScroll                      int
 	read                                  reportRequest
-	fromPrivacy                           *config.Settings
+	parent                                string
 	confirming, deleting                  bool
 }
 
@@ -36,13 +35,12 @@ func (v *archiveView) editID() string {
 }
 
 func (u *nativeUI) openArchives() {
-	var origin *config.Settings
-	if u.panel == "privacy" {
-		saved := u.draft
-		origin = &saved
-	}
+	parent, draft := u.panel, u.draft
 	u.openPanel("archives")
-	u.records.fromPrivacy = origin
+	if parent == "privacy" || parent == "settings" {
+		u.records.parent = parent
+		u.draft = draft
+	}
 	u.loadArchive(1)
 }
 func (u *nativeUI) archiveBack() {
@@ -61,8 +59,10 @@ func (u *nativeUI) archiveBack() {
 		u.loadArchive(1)
 		return
 	}
-	if v.fromPrivacy != nil {
-		u.returnPrivacy(*v.fromPrivacy)
+	if v.parent != "" {
+		draft := u.draft
+		u.openPanel(v.parent)
+		u.draft = draft
 		return
 	}
 	u.closePanels()
@@ -221,7 +221,7 @@ func (u *nativeUI) drawArchives(w, h int) {
 	u.hairline(0, 63, w, 1, u.c.edge)
 	right := headingRight(w, x+width, 15)
 	id := "panelClose"
-	if v.fromPrivacy != nil || v.id != "" {
+	if v.parent == "privacy" || v.id != "" {
 		id = "archiveBack"
 	}
 	u.backButton(id, 16, 16)
