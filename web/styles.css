@@ -94,7 +94,7 @@ p,.muted{color:var(--sub)}
 .maximized #edges{display:none}
 .brand{width:var(--rail);display:flex;align-items:center;gap:9px;padding-left:12px;flex-shrink:0}
 .brand b{font-size:17px;letter-spacing:.4px;white-space:nowrap}
-.mark{width:30px;height:30px;display:inline-block;flex-shrink:0;border-radius:7px;background:url(logo.png) center/contain no-repeat}
+.mark{width:30px;height:30px;display:inline-block;flex-shrink:0;background:url(logo.png) center/contain no-repeat}
 .miniLogin .mark{width:38px;height:38px;border-radius:9px}
 #bar nav{display:flex;align-items:center;gap:3px;flex-shrink:0}
 #bar nav button{padding:9px}

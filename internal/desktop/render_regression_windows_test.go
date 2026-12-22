@@ -113,6 +113,35 @@ func TestWin32FrameActivationPixels(t *testing.T) {
 	})
 }
 
+// A stale icon group or a generic Windows fallback can still return a valid
+// handle. Check the pixels Windows actually draws for each shipped size.
+func TestProductIconArtwork(t *testing.T) {
+	instance := first(kernel.NewProc("GetModuleHandleW").Call(0))
+	for _, size := range []int{16, 20, 24, 32, 40, 48, 64, 96, 128, 256} {
+		pixels := hiconToPremulBGRA(newIcon(instance, uintptr(size)), size)
+		if len(pixels) != size*size*4 {
+			t.Fatalf("cannot read %dpx product icon", size)
+		}
+		magenta := 0
+		left, top, right, bottom := size, size, -1, -1
+		for i := 0; i < len(pixels); i += 4 {
+			b, g, r, a := int(pixels[i]), int(pixels[i+1]), int(pixels[i+2]), int(pixels[i+3])
+			x, y := (i/4)%size, (i/4)/size
+			if a > 190 && r > 150 && r > g+45 && b > g+20 {
+				magenta++
+			}
+			if a >= 128 {
+				left, top = min(left, x), min(top, y)
+				right, bottom = max(right, x), max(bottom, y)
+			}
+		}
+		width, height := right-left+1, bottom-top+1
+		if magenta < size*size/5 || min(width, height) < size*7/10 || min(left, top, size-right-1, size-bottom-1) < 1 {
+			t.Errorf("%dpx: expected an uncropped magenta squid, bounds=%dx%d magenta pixels=%d", size, width, height, magenta)
+		}
+	}
+}
+
 // The desktop test executable must exercise the same resource as the GUI.
 // A generic IDI_APPLICATION fallback is a valid HICON but the wrong brand.
 func TestWin32ProductIcons(t *testing.T) {

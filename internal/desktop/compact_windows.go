@@ -16,7 +16,7 @@ func (u *nativeUI) drawProductIcon(x, y, size int) {
 			}
 		}
 		if entry.bmp != nil {
-			u.d2d.drawBitmap(entry.bmp, entry.w, entry.h, float32(x), float32(y), float32(size), float32(size), float32(size)*0.18)
+			u.d2d.drawBitmap(entry.bmp, entry.w, entry.h, float32(x), float32(y), float32(size), float32(size), 0)
 			return
 		}
 	}

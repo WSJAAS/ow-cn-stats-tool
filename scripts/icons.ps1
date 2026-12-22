@@ -11,7 +11,7 @@ try {
         $g=[Drawing.Graphics]::FromImage($image)
         $stream=[IO.MemoryStream]::new()
         try {
-            $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::Bicubic
             $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
             $g.CompositingQuality=[Drawing.Drawing2D.CompositingQuality]::HighQuality
             $g.DrawImage($source,0,0,$size,$size)
