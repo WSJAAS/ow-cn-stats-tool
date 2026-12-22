@@ -484,7 +484,7 @@ var logNames = map[string]string{
 }
 
 var logOutcomes = map[string]string{
-	"ok": "成功", "waiting": "等待中", "warning": "需检查", "failed": "失败", "denied": "权限不足",
+	"ok": "成功", "waiting": "等待中", "warning": "需检查", "failed": "失败", "denied": "权限不足", "activity": "游戏活跃不足",
 	"expired": "已过期", "offline": "网络异常", "timeout": "超时", "busy": "限流", "invalid": "输入异常",
 	"empty": "空结果", "cancelled": "取消", "cached": "缓存", "blocked": "受限", "partial": "部分成功",
 	"stale": "过期响应", "retry": "重试", "format": "格式变化", "unavailable": "不可用",

@@ -125,7 +125,7 @@ func (u *nativeUI) fillMiniMatches() {
 		u.miniSearching = false
 		if err != nil {
 			if !u.expired(err) {
-				u.miniMoreError = fmt.Sprintf("%s第 %d 页 · %s", modeLabel(p.Mode), p.Page, err)
+				u.miniMoreError = reportFailure(fmt.Sprintf("%s第 %d 页", modeLabel(p.Mode), p.Page), err)
 				u.redraw()
 			}
 			return

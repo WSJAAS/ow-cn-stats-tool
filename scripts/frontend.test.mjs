@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  LOG_LABELS,
   LOG_NAMES,
   SCALE_LABELS,
   analyzeDetail,
@@ -196,6 +197,7 @@ test('未知赛果不能拼出连胜，也不能进入胜率分母', () => {
 })
 
 test('诊断日志补齐枚举映射并正确筛选', () => {
+  assert.equal(LOG_LABELS.activity, '游戏活跃不足')
   assert.equal(LOG_NAMES.diagnostics, '诊断记录')
   assert.equal(LOG_NAMES['app-hidden'], '隐藏到托盘')
   const entries = [

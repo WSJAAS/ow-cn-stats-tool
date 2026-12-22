@@ -75,7 +75,7 @@ func (c *Client) SelfForSeason(ctx context.Context, season string, refresh bool)
 
 func (c *Client) withSummary(ctx context.Context, card object, id, name, season string, refresh bool) (Profile, error) {
 	count, err := asObject(c.customer(ctx, id, "queryCountInfo", season, url.Values{"gameMode": {"sport"}}, refresh))
-	if err == ErrExpired || err == ErrNetwork || err == ErrBusy {
+	if err == ErrExpired || err == ErrNetwork || err == ErrBusy || err == ErrActivity {
 		return Profile{}, err
 	}
 	profile := c.catalog.summary(card, count)

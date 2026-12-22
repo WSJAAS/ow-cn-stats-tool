@@ -95,6 +95,7 @@ export const LOG_LABELS = {
   warning: '需检查',
   failed: '失败',
   denied: '权限不足',
+  activity: '游戏活跃不足',
   expired: '已过期',
   offline: '网络异常',
   timeout: '超时',

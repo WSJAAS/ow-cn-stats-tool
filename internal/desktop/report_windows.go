@@ -215,6 +215,14 @@ func (s *reportState) beginPlayer(q playerQuery) {
 	s.reportError, s.retry = "", nil
 }
 
+func reportFailure(label string, err error) string {
+	// This restriction is on the signed-in account across players and seasons.
+	if errors.Is(err, dashen.ErrActivity) {
+		return dashen.ErrActivity.Error()
+	}
+	return label + " · " + err.Error()
+}
+
 func (u *nativeUI) requestPlayer(q playerQuery) {
 	if !u.signedIn {
 		u.openScan()
@@ -241,7 +249,7 @@ func (u *nativeUI) requestPlayer(q playerQuery) {
 				q.reload, u.listBusy = u.loading, false
 			}
 			u.chainFailed = q.chain
-			u.reportError = q.name() + " · " + dashen.SeasonLabel(q.input.Season) + " · " + err.Error()
+			u.reportError = reportFailure(q.name()+" · "+dashen.SeasonLabel(q.input.Season), err)
 			q.input.Refresh = true
 			u.retry = func() { u.requestPlayer(q) }
 			u.redraw()
@@ -347,7 +355,7 @@ func (u *nativeUI) loadMatches(mode string, page int, refresh bool) {
 				return
 			}
 			label := dashen.SeasonLabel(p.Season) + " " + modeLabel(mode)
-			u.reportError = fmt.Sprintf("%s · 第 %d 页 · %s", label, page, err)
+			u.reportError = reportFailure(fmt.Sprintf("%s · 第 %d 页", label, page), err)
 			u.retry = func() { u.loadMatches(mode, page, true) }
 		} else if u.setMatches(mode, page, data.([]dashen.Match)) {
 			if refresh && page <= len(u.older)+1 {

@@ -107,7 +107,7 @@ func (s *Server) Handler(origin, secret string, assets fs.FS) http.Handler {
 				code = 500
 			case errors.Is(e, errChanged), errors.Is(e, errArchiveChanged):
 				code = 409
-			case errors.Is(e, dashen.ErrPrivate):
+			case errors.Is(e, dashen.ErrPrivate), errors.Is(e, dashen.ErrActivity):
 				code = 403
 			}
 			failure(w, code, e.Error())
