@@ -46,6 +46,7 @@ type nativeUI struct {
 	avatar                                                 playerAvatar
 	updates                                                updateState
 	patches                                                patchView
+	guide                                                  guideView
 }
 
 func (u *nativeUI) start(a *App) error {
@@ -205,6 +206,9 @@ func (u *nativeUI) openPanel(name string) {
 	u.redraw()
 }
 func (u *nativeUI) closePanels() {
+	if u.panel == "guide" {
+		u.guide.close()
+	}
 	if u.panel == "patches" {
 		u.patches.request.stop()
 		u.patches = patchView{cache: u.patches.cache}

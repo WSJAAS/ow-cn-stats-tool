@@ -27,6 +27,8 @@ func mouseBack(msg uint32, w, l uintptr) bool {
 // second press never hides the app or clears the selected player.
 func (u *nativeUI) goBack() {
 	switch u.panel {
+	case "guide":
+		u.backGuide()
 	case "archives":
 		u.archiveBack()
 	case "gallery":

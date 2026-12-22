@@ -18,6 +18,8 @@ import (
 func (u *nativeUI) layout(w, h int) {
 	u.maxScroll, u.railWidth = 0, 0
 	switch {
+	case u.panel == "guide":
+		u.drawGuide(w, h)
 	case u.panel == "patches":
 		u.drawPatches(w, h)
 	case u.panel == "gallery":
@@ -519,7 +521,15 @@ func (u *nativeUI) drawProfile(x, y, w int) int {
 				bar1, bar2 = u.c.cyan, u.c.cyan
 			}
 			u.progressBar(hx, hy+30, colW, 4, ratio, bar1, bar2)
-			u.hit("hero-"+strconv.Itoa(i), hero.Name+" · "+metaTxt, hx, hy+4, colW, 40, nil)
+			var open func()
+			hint := hero.Name + " · " + metaTxt
+			if !u.previewing && u.knownHero(hero.Name) {
+				hint += "\n查看英雄百科"
+				open = func() { u.openGuide(hero.Name) }
+			}
+			if u.hit("hero-"+strconv.Itoa(i), hint, hx, hy+4, colW, 40, open) && open != nil {
+				u.hairline(hx, hy+27, colW, 1, u.c.cyan)
+			}
 		}
 	}
 	return y + height + 12

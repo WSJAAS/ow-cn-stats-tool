@@ -250,7 +250,12 @@ func (u *nativeUI) movePatchMonth(delta int) {
 
 func (u *nativeUI) pickPatchMonth(year bool) {
 	v := &u.patches
-	id, src, selected := u.panelID, v.source, v.visibleMonth()
+	src := v.source
+	u.pickMonth(src, v.visibleMonth(), year, func(month string) { u.loadPatches(src, month, false) })
+}
+
+func (u *nativeUI) pickMonth(src patchnotes.Source, selected string, year bool, choose func(string)) {
+	id := u.panelID
 	start, end := patchnotes.FirstMonth(src), patchNow()
 	var months, labels []string
 	if year {
@@ -271,7 +276,7 @@ func (u *nativeUI) pickPatchMonth(year bool) {
 	}
 	u.popup(labels, func(i int) {
 		if id == u.panelID && i >= 0 && i < len(months) {
-			u.loadPatches(src, months[i], false)
+			choose(months[i])
 		}
 	})
 }

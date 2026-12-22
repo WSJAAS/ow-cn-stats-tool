@@ -262,10 +262,14 @@ func (u *nativeUI) drawPatchText(x, y, w, h int, n *patchnotes.Note) {
 		}
 		l.total += 12
 	}
+	u.drawPatchRows(x, y, w, h, l, "这个版本和模式下没有匹配的改动")
+}
+
+func (u *nativeUI) drawPatchRows(x, y, w, h int, l *patchLayout, empty string) {
 	u.maxScroll = max(0, l.total-h)
 	u.scrollPanel = min(u.scrollPanel, u.maxScroll)
 	if len(l.rows) == 0 {
-		u.center(x, y, w, h, 14, u.c.muted, "这个版本和模式下没有匹配的改动")
+		u.center(x, y, w, h, 14, u.c.muted, empty)
 		return
 	}
 	done := u.clip(x, y, w, h)

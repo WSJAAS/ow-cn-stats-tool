@@ -69,6 +69,8 @@ type App struct {
 	activeKeys                                [2]string
 	backend                                   *api.Server
 	publicTransport                           http.RoundTripper
+	catalog                                   *dashen.Catalog
+	debug                                     bool // launch-only, never persisted or enabled over IPC
 	queue                                     chan func()
 	done                                      chan struct{}
 	onReady                                   func()
@@ -78,7 +80,7 @@ type App struct {
 
 var running *App // STA-owned. Only one message loop exists in a process.
 
-func Launch(verify bool) {
+func Launch(verify, debug bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	m, e := windows.CreateMutex(nil, false, wide("Local\\OWCNStats.1"))
@@ -86,6 +88,10 @@ func Launch(verify bool) {
 		defer windows.CloseHandle(m)
 	}
 	if errors.Is(e, windows.ERROR_ALREADY_EXISTS) {
+		if debug {
+			alert("请先在设置中退出已运行的飞天小鱿，再使用 --debug 启动。")
+			return
+		}
 		for i := 0; i < 30; i++ {
 			h := first(user.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(wide(className))), uintptr(unsafe.Pointer(wide(productTitle)))))
 			if h != 0 {
@@ -105,7 +111,7 @@ func Launch(verify bool) {
 		alert("无法打开本地数据目录")
 		return
 	}
-	a := &App{dir: dir, class: className}
+	a := &App{dir: dir, class: className, debug: debug}
 	var observe func(string)
 	if verify {
 		observe = verificationLog(dir)
@@ -155,6 +161,7 @@ func (a *App) run(content windowContent, tr http.RoundTripper, observe func(stri
 	}
 	defer a.cleanup.Wait()
 	directory := dashen.NewCatalog()
+	a.catalog = directory
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.backend = api.New(a.dir, db, directory, tr, a.command)
@@ -450,6 +457,13 @@ func windowProc(h uintptr, msg uint32, w, l uintptr) uintptr {
 		}
 		return 0
 	case wmWake:
+		// A normal relaunch must never reveal an existing debug view.
+		if a.debug {
+			a.debug = false
+			if ui, ok := a.main.(*nativeUI); ok && ui.a != nil {
+				ui.disableDebug()
+			}
+		}
 		if a.ready {
 			a.show(false)
 		}

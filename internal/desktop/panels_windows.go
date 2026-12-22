@@ -46,7 +46,7 @@ func (u *nativeUI) openSettings() {
 	}
 	next := u.a.prefs
 	switch u.panel {
-	case "preferences", "logs", "privacy", "about", "ai":
+	case "preferences", "logs", "privacy", "about", "ai", "guide":
 		next = u.settingsDraft()
 	}
 	u.openPanel("settings")

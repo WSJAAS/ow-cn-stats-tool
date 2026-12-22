@@ -152,6 +152,10 @@ func filterIconRGBA(data []byte, size int, ink colorRef) *image.RGBA {
 		draw.Draw(src, bounds, im, bounds.Min, draw.Src)
 		bounds = badgeBounds(src)
 	}
+	return resizeSquare(src, bounds, size)
+}
+
+func resizeSquare(src *image.RGBA, bounds image.Rectangle, size int) *image.RGBA {
 	size = min(size, bounds.Dx())
 	dst := image.NewRGBA(image.Rect(0, 0, size, size))
 	// In units of 1/size of a source pixel, every target pixel covers the

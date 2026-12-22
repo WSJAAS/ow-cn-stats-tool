@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"ow-cn-stats-tool/internal/localfile"
+	"strings"
 	"sync"
 	"time"
 )
@@ -36,6 +37,29 @@ func (c *Catalog) Name(guid string) string {
 		return "未知 · " + guid[len(guid)-4:]
 	}
 	return guid
+}
+
+// HeroID is the reverse of the public hero dictionary only. Map names and
+// ambiguous labels are never accepted as hero identities.
+func (c *Catalog) HeroID(name string) string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	var found string
+	for id, n := range c.names {
+		if !strings.HasPrefix(id, "2071") || len(id) != 18 || !strings.EqualFold(n, name) {
+			continue
+		}
+		for _, r := range id {
+			if r < '0' || r > '9' {
+				return ""
+			}
+		}
+		if found != "" {
+			return ""
+		}
+		found = id
+	}
+	return found
 }
 func (c *Catalog) merge(data map[string]string) {
 	c.mu.Lock()

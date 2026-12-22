@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode/utf8"
 	"unsafe"
+
+	"ow-cn-stats-tool/internal/knowledge"
 )
 
 const (
@@ -56,8 +58,12 @@ func allowedAvatar(u *url.URL) bool {
 
 // Use a separate client without account credentials, cookies or referrers.
 func loadAvatar(ctx context.Context, src string, transport http.RoundTripper) *avatarBitmap {
+	return loadBitmap(ctx, src, transport, false)
+}
+
+func loadBitmap(ctx context.Context, src string, transport http.RoundTripper, hero bool) *avatarBitmap {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
-	if err != nil || !allowedAvatar(req.URL) {
+	if err != nil || !allowedAvatar(req.URL) || hero && !knowledge.AllowedPortrait(src) {
 		return nil
 	}
 	req.Header.Set("Accept", "image/png,image/jpeg,image/gif")
@@ -65,7 +71,7 @@ func loadAvatar(ctx context.Context, src string, transport http.RoundTripper) *a
 		Transport: transport,
 		Timeout:   8 * time.Second,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
-			if len(via) > 3 || !allowedAvatar(next.URL) {
+			if hero || len(via) > 3 || !allowedAvatar(next.URL) {
 				return http.ErrUseLastResponse
 			}
 			next.Header.Del("Referer")
@@ -84,8 +90,11 @@ func loadAvatar(ctx context.Context, src string, transport http.RoundTripper) *a
 	if err != nil || len(b) > maxAvatarBytes || ctx.Err() != nil {
 		return nil
 	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxAvatarSide || cfg.Height > maxAvatarSide {
+		return nil
+	}
+	if hero && (format != "png" || cfg.Width > 1024 || cfg.Height > 1024) {
 		return nil
 	}
 	srcImage, _, err := image.Decode(bytes.NewReader(b))
@@ -103,6 +112,10 @@ func loadAvatar(ctx context.Context, src string, transport http.RoundTripper) *a
 	dst := image.NewRGBA(image.Rect(0, 0, side, side))
 	draw.Draw(dst, dst.Rect, image.NewUniform(color.RGBA{0x38, 0x6f, 0xd2, 0xff}), image.Point{}, draw.Src)
 	draw.Draw(dst, dst.Rect, srcImage, origin, draw.Over)
+	if hero && side > 112 {
+		side = 112
+		dst = resizeSquare(dst, dst.Rect, side)
+	}
 	for i := 0; i < len(dst.Pix); i += 4 {
 		dst.Pix[i], dst.Pix[i+2] = dst.Pix[i+2], dst.Pix[i]
 	}

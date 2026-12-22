@@ -41,7 +41,7 @@ func TestSettingsMenuAtMinimumSize(t *testing.T) {
 				}
 			}
 		}
-		check("manual", "check", "logout", "archives", "ai", "mini", "pin", "preferences", "privacy", "logs", "about", "exit", "panelClose")
+		check("manual", "check", "logout", "archives", "guide", "ai", "mini", "pin", "preferences", "privacy", "logs", "about", "exit", "panelClose")
 		u.openSettingsPage("preferences")
 		check("settings", "theme-system", "theme-light", "theme-dark", "selScale", "selOpacity", "edit-keyMain", "edit-keyMini", "exitOnClose", "reduceMotion", "resetSettings", "saveSettings")
 		u.setValue("keyMain", "Alt+F9")

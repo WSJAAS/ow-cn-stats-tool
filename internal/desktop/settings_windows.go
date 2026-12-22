@@ -40,17 +40,26 @@ func (u *nativeUI) drawSettings(x, y, w, h int) {
 		u.text(left+12, top, column-12, 26, -14, u.c.ink, label)
 	}
 	top += 31
-	rowH := (footer - top - 8) / 4
+	height := footer - top - 8
+	rows := func(left int) int {
+		if left == x {
+			return 5
+		}
+		return 4
+	}
 	for _, left := range []int{x, right} {
-		u.borderBox(left, top, column, 4*rowH, 9, u.c.soft, u.c.edge)
-		for i := 1; i < 4; i++ {
-			u.hairline(left+14, top+i*rowH, column-28, 1, u.c.divider)
+		count := rows(left)
+		u.borderBox(left, top, column, height, 9, u.c.soft, u.c.edge)
+		for i := 1; i < count; i++ {
+			u.hairline(left+14, top+i*height/count, column-28, 1, u.c.divider)
 		}
 	}
 
 	// Each row is one hit target, including its state and arrow.
 	row := func(left, i int, id, glyph, label, value string, run func()) {
-		yy := top + i*rowH
+		count := rows(left)
+		yy := top + i*height/count
+		rowH := top + (i+1)*height/count - yy
 		hot := u.hit(id, "", left+1, yy+1, column-2, rowH-1, run)
 		ink := u.c.sub
 		if hot {
@@ -93,9 +102,10 @@ func (u *nativeUI) drawSettings(x, y, w, h int) {
 		pin = "开"
 	}
 	row(x, 0, "archives", "\uE8B7", "个人档案", "", u.openArchives)
-	row(x, 1, "ai", "\uE8BD", "AI 战绩助手", aiState, u.openAI)
-	row(x, 2, "mini", "\uE8A7", "切换小窗", "", func() { u.a.show(true) })
-	row(x, 3, "pin", "\uE718", "主窗置顶", pin, func() {
+	row(x, 1, "guide", "\uE8F1", "游戏百科", "英雄资料", func() { u.openGuide("") })
+	row(x, 2, "ai", "\uE8BD", "AI 战绩助手", aiState, u.openAI)
+	row(x, 3, "mini", "\uE8A7", "切换小窗", "", func() { u.a.show(true) })
+	row(x, 4, "pin", "\uE718", "主窗置顶", pin, func() {
 		u.a.pin = !u.a.pin
 		u.a.applyTop()
 		u.redraw()
