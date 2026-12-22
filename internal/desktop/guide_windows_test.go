@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"ow-cn-stats-tool/internal/api"
 	"ow-cn-stats-tool/internal/config"
 	"ow-cn-stats-tool/internal/dashen"
 	"ow-cn-stats-tool/internal/knowledge"
@@ -73,6 +74,48 @@ func guideDrain(t *testing.T, u *nativeUI) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("guide request never delivered")
 		}
+	}
+}
+
+func TestGuideFromMainToolbar(t *testing.T) {
+	u := patchCanvas(t)
+	u.a.backend = &api.Server{}
+	u.a.publicTransport = &guideFixture{}
+	u.a.prefs = config.Default()
+	u.query = "未提交的查询"
+	u.hits = nil
+	u.area = region{0, 0, 720, 520}
+	u.layout(720, 520)
+	u.drawWindowButtons(720)
+	i := slices.IndexFunc(u.hits, func(h target) bool { return h.id == "guide" })
+	if i < 0 || u.hits[i].run == nil {
+		t.Fatal("signed-out main window has no encyclopedia action")
+	}
+	u.hits[i].run()
+	if u.panel != "guide" || u.guide.hero.Key != "" || u.guide.query != "" {
+		t.Fatal("toolbar did not open a clean hero list")
+	}
+	u.goBack()
+	if u.panel != "" || u.query != "未提交的查询" {
+		t.Fatal("back from the toolbar list did not restore the main window")
+	}
+
+	u.signedIn = true
+	p := reportProfile("fixture")
+	u.setPlayer(p, false)
+	u.page, u.hero, u.result, u.scroll = 2, "猎空", "胜", 96
+	u.openGuide("")
+	u.guide.role, u.guide.query, u.scrollPanel = "tank", "屏障", 45
+	winston, _ := knowledge.Find("温斯顿")
+	u.chooseGuide(winston)
+	guideDrain(t, u)
+	u.goBack()
+	if u.panel != "guide" || u.guide.hero.Key != "" || u.guide.query != "屏障" || u.guide.role != "tank" || u.scrollPanel != 45 {
+		t.Fatal("back from hero lost the toolbar's list and filters")
+	}
+	u.goBack()
+	if u.panel != "" || u.profile != p || u.page != 2 || u.hero != "猎空" || u.result != "胜" || u.scroll != 96 {
+		t.Fatal("returning from the toolbar guide lost the report")
 	}
 }
 
@@ -242,6 +285,20 @@ func TestWin32Guide(t *testing.T) {
 		click := func(id string) error { return onUI(a, func() error { return nativeClick(u, id) }) }
 		shot := func(name string) error { return onUI(a, func() error { return nativeShot(u, name) }) }
 		if err := nativeWait(a, "home", func(u *nativeUI) bool { return u.edits["query"] != nil }); err != nil {
+			return err
+		}
+		if err := shot("guide-toolbar"); err != nil {
+			return err
+		}
+		if err := click("guide"); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "toolbar hero list", func(u *nativeUI) bool {
+			return u.edits["guideSearch"] != nil && u.edits["query"] == nil
+		}); err != nil {
+			return err
+		}
+		if err := click("guideBack"); err != nil {
 			return err
 		}
 		if err := click("settings"); err != nil {

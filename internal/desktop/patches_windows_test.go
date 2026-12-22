@@ -217,17 +217,20 @@ func TestPatchToolbarNarrow(t *testing.T) {
 	u.signedIn = true
 	u.stack = []reportPage{{profile: reportProfile("fixture")}}
 	u.query = "查询中"
-	for _, width := range []int{672, 720, 870, 1024} {
+	for _, width := range []int{672, 720, 870, 889, 890, 1024} {
 		u.hits = nil
 		u.area = region{0, 0, width, 421}
 		u.layout(width, 421)
 		u.drawWindowButtons(width)
-		for _, id := range []string{"back", "collapse", "edit-query", "clearQuery", "search", "patches", "settings", "windowMin"} {
+		for _, id := range []string{"back", "collapse", "edit-query", "clearQuery", "search", "guide", "patches", "settings", "windowMin"} {
 			idx := slices.IndexFunc(u.hits, func(h target) bool { return h.id == id })
 			if idx < 0 {
 				t.Fatalf("missing %s at %d", id, width)
 			}
 			h := u.hits[idx]
+			if id == "edit-query" && h.w < 140 {
+				t.Fatalf("player search squeezed to %d at %d", h.w, width)
+			}
 			if u.at(h.x+h.w/2, h.y+h.h/2).id != id {
 				t.Fatalf("covered %s at %d", id, width)
 			}

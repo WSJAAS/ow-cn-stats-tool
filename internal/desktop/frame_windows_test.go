@@ -43,7 +43,7 @@ func checkNativeFrame(u *nativeUI, activate string) error {
 	}
 	want := map[string]uintptr{"windowDrag": htCaption, "windowMax": htMaxButton, "windowMin": htClient, "windowClose": htClient}
 	if u.panel == "" {
-		for _, id := range []string{"edit-query", "search", "settings", "patches"} {
+		for _, id := range []string{"edit-query", "search", "guide", "patches", "settings"} {
 			want[id] = htClient
 		}
 	} else if u.panel == "settings" {

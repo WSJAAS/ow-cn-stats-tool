@@ -22,9 +22,17 @@ type guideCache struct {
 	workshopAt time.Time
 }
 
+type guideEntry uint8
+
+const (
+	guideFromToolbar guideEntry = iota
+	guideFromSettings
+	guideFromProfile
+)
+
 type guideView struct {
 	cache         guideCache
-	fromSettings  bool
+	entry         guideEntry
 	query, role   string
 	listScroll    int
 	hero          knowledge.Hero
@@ -59,11 +67,17 @@ func (u *nativeUI) openGuide(name string) {
 			return
 		}
 		u.openSettingsPage("guide")
-		u.guide.fromSettings = true
+		u.guide.entry = guideFromSettings
+		return
+	}
+	if name == "" {
+		u.openPanel("guide")
+		u.guide.entry = guideFromToolbar
 		return
 	}
 	if h, ok := knowledge.Find(name); ok {
 		u.openPanel("guide")
+		u.guide.entry = guideFromProfile
 		u.chooseGuide(h)
 	}
 }
@@ -76,16 +90,18 @@ func (u *nativeUI) backGuide() {
 	case v.tab == "changes" && v.book.drilled:
 		u.guideTab("book")
 		u.scrollPanel = v.book.scroll
-	case !v.fromSettings:
+	case v.entry == guideFromProfile:
 		u.closePanels()
 	case v.hero.Key != "":
-		query, role, scroll := v.query, v.role, v.listScroll
+		entry, query, role, scroll := v.entry, v.query, v.role, v.listScroll
 		v.close()
-		v.fromSettings, v.query, v.role = true, query, role
+		v.entry, v.query, v.role = entry, query, role
 		u.scrollPanel = scroll
 		u.redraw()
-	default:
+	case v.entry == guideFromSettings:
 		u.openSettings()
+	default:
+		u.closePanels()
 	}
 }
 

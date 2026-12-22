@@ -129,9 +129,12 @@ func (u *nativeUI) layout(w, h int) {
 				u.savePrefs(func(p *config.Settings) { p.Collapsed = !p.Collapsed }, nil)
 			})
 		}
-		const actionW = 64
+		actionW := 64
+		if narrow {
+			actionW = 48
+		}
 		start := max(brand+126, rail+pad)
-		actions := w - windowActionsWidth - 12 - 2*actionW
+		actions := w - windowActionsWidth - 12 - 3*actionW
 		u.logo(brand, 14, 30)
 		if actions-start < 290 {
 			start = brand + 44
@@ -151,8 +154,9 @@ func (u *nativeUI) layout(w, h int) {
 			searchStyle = "primary"
 		}
 		u.button("search", "查询", end-searchW, 12, searchW, 34, searchStyle, u.focusQuery)
-		u.button("patches", "补丁", actions, 13, actionW, 32, "plain", u.openPatches)
-		u.button("settings", "设置", actions+actionW, 13, actionW, 32, "plain", u.openSettings)
+		u.button("guide", "百科", actions, 13, actionW, 32, "plain", func() { u.openGuide("") })
+		u.button("patches", "补丁", actions+actionW, 13, actionW, 32, "plain", u.openPatches)
+		u.button("settings", "设置", actions+2*actionW, 13, actionW, 32, "plain", u.openSettings)
 		if u.profileBusy || u.listBusy || u.detailBusy {
 			if u.useD2D() {
 				u.d2d.fillRoundRectLinear(0, float32(top-2), float32(w), 2, 0, true, []d2dGradientStop{

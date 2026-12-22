@@ -221,6 +221,18 @@ func TestWin32Workflow(t *testing.T) {
 		if e := run(func() { u.hero = "天使" }); e != nil {
 			return e
 		}
+		if e := click("guide"); e != nil {
+			return e
+		}
+		if e := click("guideBack"); e != nil {
+			return e
+		}
+		if e := nativeWait(a, "guide returns to filtered report", func(u *nativeUI) bool {
+			return u.panel == "" && u.edits["query"] != nil && u.result == "胜" && u.hero == "天使" &&
+				u.profile != nil && u.profile.Player.ID == "12345"
+		}); e != nil {
+			return e
+		}
 		if e := click("detail-0"); e != nil {
 			return e
 		}
