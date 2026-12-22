@@ -270,6 +270,12 @@ func TestWin32Guide(t *testing.T) {
 		}); err != nil {
 			return err
 		}
+		if err := shot("guide-book"); err != nil {
+			return err
+		}
+		if err := click("guideTab-skills"); err != nil {
+			return err
+		}
 		if err := shot("guide-skills"); err != nil {
 			return err
 		}

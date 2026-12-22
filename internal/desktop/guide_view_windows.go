@@ -44,7 +44,7 @@ func (u *nativeUI) drawGuide(w, h int) {
 		right -= 86
 	}
 	if v.hero.Key == "" {
-		u.right(x+190, 0, right-x-194, 57, 13, u.c.muted, "英雄图鉴")
+		u.right(x+190, 0, right-x-194, 57, 13, u.c.muted, fmt.Sprintf("英雄图鉴  ·  %d 项技能", knowledge.AbilityCount()))
 		u.drawGuideList(x, 72, width, h-84)
 		return
 	}
@@ -82,7 +82,7 @@ func (u *nativeUI) drawGuideList(x, y, w, h int) {
 	}
 	u.text(x+260, y, 100, 32, 13, u.c.sub, fmt.Sprintf("共 %d 位", len(items)))
 	searchW := min(300, w-404)
-	u.edit("guideSearch", v.query, "输入中文名或英文名", x+w-searchW, y, searchW, 32, false)
+	u.edit("guideSearch", v.query, "搜索英雄、技能或效果", x+w-searchW, y, searchW, 32, false)
 	if v.query != "" {
 		u.button("guideClear", "清空", x+w-searchW-54, y, 48, 32, "link", func() { u.setValue("guideSearch", "") })
 	}
@@ -94,7 +94,7 @@ func (u *nativeUI) drawGuideList(x, y, w, h int) {
 	u.maxScroll = max(0, total-h)
 	u.scrollPanel = min(u.scrollPanel, u.maxScroll)
 	if len(items) == 0 {
-		u.center(x, y, w, h, 15, u.c.muted, "没有找到英雄，试试其他名称或选择全部职责")
+		u.center(x, y, w, h, 15, u.c.muted, "没有匹配的英雄或技能，试试“禁疗”或选择全部职责")
 		return
 	}
 	done := u.clip(x, y, w, h)
@@ -116,6 +116,9 @@ func (u *nativeUI) drawGuideList(x, y, w, h int) {
 		if strings.EqualFold(hero.Name, subtitle) {
 			subtitle = guideLabels[hero.Role]
 		}
+		if label := hero.SearchLabel(v.query); label != "" {
+			subtitle = label
+		}
 		u.text(left+60, top+34, cw-69, 21, 13, u.c.sub, subtitle)
 	}
 	done()
@@ -133,7 +136,11 @@ func (u *nativeUI) drawGuideSummary(x, y, w int) {
 	}
 	u.text(x+74, y+10, w/2-92, 30, -21, u.c.ink, title)
 	role := guideLabels[p.Role]
-	if sub := guideLabels[p.Subrole]; p.Subrole != "" && sub != "" {
+	subrole := p.Subrole
+	if subrole == "" && p.Role == u.guide.hero.Role {
+		subrole = u.guide.hero.BaseSubrole()
+	}
+	if sub := guideLabels[subrole]; subrole != "" && sub != "" {
 		role += "  ·  " + sub
 	}
 	if p.Age != nil {
@@ -176,7 +183,7 @@ func (u *nativeUI) drawGuideBody(x, y, w, h int) {
 	v := &u.guide
 	u.borderBox(x, y, w, h, 10, u.c.surface, u.c.edge)
 	left := x + 14
-	for _, tab := range []struct{ id, title string }{{"skills", "英雄技能"}, {"perks", "威能"}, {"stadium", "角斗领域"}, {"changes", "版本改动"}, {"trace", "数据溯源"}} {
+	for _, tab := range []struct{ id, title string }{{"book", "技能百科"}, {"skills", "在线介绍"}, {"perks", "威能"}, {"stadium", "角斗领域"}, {"changes", "版本改动"}, {"trace", "数据溯源"}} {
 		if tab.id == "trace" && !u.a.debug {
 			continue
 		}
@@ -190,6 +197,11 @@ func (u *nativeUI) drawGuideBody(x, y, w, h int) {
 	}
 	x, w = x+16, w-32
 	y, h = y+49, h-49
+	if v.tab == "book" {
+		u.hairline(x, y, w, 1, u.c.divider)
+		u.drawAbilityBook(x, y+12, w, h-24)
+		return
+	}
 	if v.tab == "changes" {
 		u.drawGuideMonths(x, y, w)
 		y, h = y+38, h-38
@@ -202,6 +214,9 @@ func (u *nativeUI) drawGuideBody(x, y, w, h int) {
 	switch v.tab {
 	case "changes":
 		label = "本月未匹配到这位英雄的改动，可切换月份查看"
+		if v.book.filter != "" {
+			label = "本月未匹配到该技能的改动，可切换月份或查看全部技能"
+		}
 		if v.history.loading {
 			label = "正在读取补丁…"
 		} else if v.history.problem != "" {
@@ -246,7 +261,8 @@ func (u *nativeUI) drawGuideMonths(x, y, w int) {
 	if mode == "" {
 		mode = "全部模式"
 	}
-	u.button("guideModes", mode+"  ▾", x+w-144, y, 144, 28, "soft", func() {
+	u.drawAbilityFilter(x+298, y, w-298-124)
+	u.button("guideModes", mode+"  ▾", x+w-116, y, 116, 28, "soft", func() {
 		modes := v.modes()
 		labels := slices.Clone(modes)
 		labels[0] = "全部模式"
@@ -286,9 +302,13 @@ func (u *nativeUI) guideRows(l *patchLayout) {
 	case "stadium":
 		group("", v.profile.Powers)
 	case "changes":
+		if v.history.current == nil {
+			u.offlineGuideRows(l)
+			return
+		}
 		last, mode, skill := -1, "", ""
 		for _, c := range v.changes {
-			if v.history.mode != "" && v.history.mode != c.Mode {
+			if !v.matchesSkill(c) || v.history.mode != "" && v.history.mode != c.Mode {
 				continue
 			}
 			if last != c.NoteIndex || mode != c.Mode {
@@ -339,7 +359,7 @@ func (u *nativeUI) guideRows(l *patchLayout) {
 			}
 			return
 		}
-		add(fmt.Sprintf("%s 读取 %s。按英雄标题或正文首个明确的英雄名匹配，同一公告内按模式、技能和正文去重，共 %d 条。", p.loaded.Local().Format("2006-01-02 15:04:05"), p.Month, len(v.changes)), "text")
+		add(fmt.Sprintf("%s 读取 %s。按英雄标题或正文首个明确的英雄名匹配，通用小节内另查单条的模式标记。同一公告内按模式、技能和正文去重，共 %d 条。", p.loaded.Local().Format("2006-01-02 15:04:05"), p.Month, len(v.changes)), "text")
 		for _, c := range v.changes {
 			add(fmt.Sprintf("%s  %s  %s  ·  第 %d 篇 / 第 %d 节 / 第 %d 行", c.Date, c.Mode, c.Ability, c.NoteIndex+1, c.SectionIndex+1, c.LineIndex+1), "bullet")
 		}
@@ -363,12 +383,11 @@ func (u *nativeUI) drawGuideLinks(x, y int) {
 	if !u.a.debug || v.tab != "trace" {
 		return
 	}
-	u.text(x, y, 78, 28, 13, u.c.muted, "打开来源")
-	x += 80
 	button := func(title, link string, w int) {
 		u.button("guideSource-"+title, title, x, y, w, 28, "soft", func() { u.openEvidence(link) })
 		x += w + 6
 	}
+	button("国服英雄", v.hero.CNHeroURL(), 74)
 	button("Wikidata", knowledge.EntityURL(v.hero.QID), 76)
 	button("Workshop.codes", knowledge.WorkshopURL, 122)
 	button("OverFast", knowledge.StatsURL(v.hero.Key), 78)

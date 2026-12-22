@@ -28,6 +28,7 @@ type guideView struct {
 	query, role   string
 	listScroll    int
 	hero          knowledge.Hero
+	book          abilityBook
 	tab, previous string
 	request       reportRequest
 	busy          int
@@ -72,6 +73,9 @@ func (u *nativeUI) backGuide() {
 	switch {
 	case v.tab == "trace":
 		u.guideTab(v.previous)
+	case v.tab == "changes" && v.book.drilled:
+		u.guideTab("book")
+		u.scrollPanel = v.book.scroll
 	case !v.fromSettings:
 		u.closePanels()
 	case v.hero.Key != "":
@@ -94,7 +98,7 @@ func (u *nativeUI) disableDebug() {
 	if v.tab == "trace" {
 		v.tab = v.previous
 		if v.tab == "" || v.tab == "trace" {
-			v.tab = "skills"
+			v.tab = "book"
 		}
 		u.scrollPanel = 0
 	}
@@ -126,7 +130,13 @@ func (u *nativeUI) chooseGuide(h knowledge.Hero) {
 	if u.panel != "guide" || v.hero.Key != "" {
 		return
 	}
-	v.hero, v.listScroll, v.tab = h, u.scrollPanel, "skills"
+	v.hero, v.listScroll, v.tab = h, u.scrollPanel, "book"
+	v.book = abilityBook{skills: h.Abilities()}
+	if match, ok := h.MatchAbility(v.query); ok {
+		v.book.selectSkill(h, match.Name)
+	} else if len(v.book.skills) > 0 {
+		v.book.selectSkill(h, v.book.skills[0].Name)
+	}
 	v.cache.portraits.stop()
 	u.scrollPanel = 0
 	u.destroyEdits()
@@ -144,7 +154,11 @@ func (u *nativeUI) guideTab(tab string) {
 			return
 		}
 		v.previous = v.tab
-	case "skills", "perks", "stadium", "changes":
+	case "book", "skills", "perks", "stadium", "changes":
+		if v.book.drilled && tab != "changes" {
+			v.book.filter, v.history.mode = "", ""
+			v.book.drilled = false
+		}
 	default:
 		return
 	}
@@ -288,6 +302,10 @@ func (u *nativeUI) loadGuide(force bool) {
 // The current Chinese month is requested only when the reader opens changes.
 // Share the patch reader's bounded cache, but keep its navigation independent.
 func (u *nativeUI) guideMonth(month string, force bool) {
+	u.readGuideMonth(month, force, "")
+}
+
+func (u *nativeUI) readGuideMonth(month string, force bool, mode string) {
 	v, a := &u.guide, u.a
 	if u.panel != "guide" || v.tab != "changes" || patchnotes.URL(patchnotes.CN, month) == "" {
 		return
@@ -295,7 +313,6 @@ func (u *nativeUI) guideMonth(month string, force bool) {
 	hist := &v.history
 	hist.request.stop()
 	p := u.patches.cached(patchnotes.CN, month)
-	mode := ""
 	if force && month == hist.month {
 		mode = hist.mode
 	}
@@ -305,7 +322,7 @@ func (u *nativeUI) guideMonth(month string, force bool) {
 		if hist.current != nil {
 			v.changes = knowledge.Changes(v.hero, hist.current.Page)
 		}
-		if !slices.Contains(v.modes(), hist.mode) {
+		if (hist.current != nil || hist.problem != "") && !slices.Contains(v.modes(), hist.mode) {
 			hist.mode = ""
 		}
 		v.layout = patchLayout{}
@@ -347,8 +364,13 @@ func (u *nativeUI) guideMonth(month string, force bool) {
 
 func (v *guideView) modes() []string {
 	modes := []string{""}
-	for _, change := range v.changes {
+	for _, change := range v.offlineAdjustments() {
 		if !slices.Contains(modes, change.Mode) {
+			modes = append(modes, change.Mode)
+		}
+	}
+	for _, change := range v.changes {
+		if v.matchesSkill(change) && !slices.Contains(modes, change.Mode) {
 			modes = append(modes, change.Mode)
 		}
 	}
@@ -361,7 +383,7 @@ func (u *nativeUI) openEvidence(link string) {
 		return
 	}
 	switch link {
-	case knowledge.EntityURL(v.hero.QID), knowledge.StatsURL(v.hero.Key), knowledge.WorkshopURL, knowledge.PortraitIndexURL:
+	case knowledge.EntityURL(v.hero.QID), knowledge.StatsURL(v.hero.Key), knowledge.WorkshopURL, knowledge.PortraitIndexURL, v.hero.CNHeroURL():
 	case v.cache.portraits.images[v.hero.Key].link:
 		if !knowledge.AllowedPortrait(link) {
 			return

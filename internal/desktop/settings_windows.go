@@ -102,7 +102,7 @@ func (u *nativeUI) drawSettings(x, y, w, h int) {
 		pin = "开"
 	}
 	row(x, 0, "archives", "\uE8B7", "个人档案", "", u.openArchives)
-	row(x, 1, "guide", "\uE8F1", "游戏百科", "英雄资料", func() { u.openGuide("") })
+	row(x, 1, "guide", "\uE8F1", "游戏百科", "技能与改动", func() { u.openGuide("") })
 	row(x, 2, "ai", "\uE8BD", "AI 战绩助手", aiState, u.openAI)
 	row(x, 3, "mini", "\uE8A7", "切换小窗", "", func() { u.a.show(true) })
 	row(x, 4, "pin", "\uE718", "主窗置顶", pin, func() {

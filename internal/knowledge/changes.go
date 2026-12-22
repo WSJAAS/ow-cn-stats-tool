@@ -20,6 +20,71 @@ type Change struct {
 	NoteIndex, SectionIndex, LineIndex int
 }
 
+// Some CN bulletins put the ruleset on a single bullet instead of a
+// section. Do not apply it to siblings or to Stadium-specific changes.
+func lineMode(section, text string) string {
+	if section != "通用" && section != "" {
+		return section
+	}
+	s := strings.ToLower(strings.Join(strings.Fields(text), ""))
+	if strings.Contains(s, "5v5") == strings.Contains(s, "6v6") {
+		return section
+	}
+	for _, m := range []string{"5v5", "6v6"} {
+		if strings.Contains(s, "（"+m+"）") || strings.Contains(s, "("+m+")") ||
+			strings.HasPrefix(s, m) || strings.HasPrefix(s, "在"+m) {
+			return m
+		}
+	}
+	return section
+}
+
+// ChangedAbility links only to a skill in this hero's base kit. A perk
+// mentioning a skill must stay under its own heading. For unheaded fixes,
+// require an unambiguous name, quoting single characters such as 影 and 铃.
+func (h Hero) ChangedAbility(c Change) string {
+	title := strings.TrimSpace(c.Ability)
+	if title != "" {
+		if cn, ok := patchnotes.LocalChinese(title); ok {
+			title = cn
+		}
+		for _, suffix := range []string{
+			"——辅助攻击模式", "——主要攻击模式", "——被动技能", "——被动",
+			"（被动）", "（被动技能）", "（智械形态）", "（天罚形态）",
+		} {
+			title = strings.TrimSuffix(title, suffix)
+		}
+		title = strings.Trim(title, " “”\"")
+		if h.Key == "symmetra" && title == "辅助攻击模式" {
+			return "光子发射器"
+		}
+		for _, a := range kits[h.Key].skills {
+			if canonical(a.Name) == canonical(title) {
+				return a.Name
+			}
+		}
+		return ""
+	}
+	if strings.Contains(c.Text, "威能") || strings.Contains(c.Text, "异能") {
+		return ""
+	}
+	found := ""
+	for _, a := range kits[h.Key].skills {
+		if !strings.Contains(c.Text, a.Name) {
+			continue
+		}
+		if utf8.RuneCountInString(a.Name) == 1 && !strings.Contains(c.Text, "“"+a.Name+"”") &&
+			!strings.Contains(c.Text, "["+a.Name+"]") {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = a.Name
+	}
+	return found
+}
+
 // Build a single matcher for the whole roster. Recognizing the *other*
 // heroes is necessary when the site marks hero headings as ability names.
 type patchNames struct {
@@ -185,13 +250,14 @@ func Changes(h Hero, page patchnotes.Page) []Change {
 				if !patchAction.MatchString(text) && !patchAmount.MatchString(text) {
 					continue
 				}
-				key := signature{ni, section.Mode, strings.ToLower(ability), strings.Join(strings.Fields(text), " ")}
+				mode := lineMode(section.Mode, text)
+				key := signature{ni, mode, strings.ToLower(ability), strings.Join(strings.Fields(text), " ")}
 				if seen[key] {
 					continue
 				}
 				seen[key] = true
 				out = append(out, Change{
-					Date: note.Date, Mode: section.Mode, Ability: ability, Text: line.Text,
+					Date: note.Date, Mode: mode, Ability: ability, Text: line.Text,
 					NoteIndex: ni, SectionIndex: si, LineIndex: li,
 				})
 			}

@@ -114,7 +114,7 @@ func TestWin32GuideOfficial(t *testing.T) {
 		if err := onUI(a, func() error {
 			u.openSettings()
 			u.openGuide("")
-			u.guide.query = "win"
+			u.guide.query = "屏障发射器"
 			u.redraw()
 			return nil
 		}); err != nil {
@@ -134,11 +134,32 @@ func TestWin32GuideOfficial(t *testing.T) {
 		if err := nativeWait(a, "skills", func(u *nativeUI) bool { return len(u.guide.profile.Abilities) > 0 && u.guide.busy == 0 }); err != nil {
 			return err
 		}
-		return onUI(a, func() error {
+		if err := onUI(a, func() error {
 			if u.a.debug || u.guide.trace != nil || u.guide.profile.Name != "温斯顿" {
 				return errors.New("unexpected profile")
 			}
-			return nativeShot(u, "guide-official")
+			if err := nativeShot(u, "guide-official"); err != nil {
+				return err
+			}
+			return nativeClick(u, "guideFact-0")
+		}); err != nil {
+			return err
+		}
+		if err := nativeWait(a, "CN history", func(u *nativeUI) bool {
+			return u.guide.tab == "changes" && !u.guide.history.loading
+		}); err != nil {
+			return err
+		}
+		return onUI(a, func() error {
+			v := &u.guide
+			if v.history.current == nil || v.history.visibleMonth() != "2026-12" || v.history.mode != "5v5" ||
+				v.book.filter != "屏障发射器" || len(v.layout.rows) == 0 {
+				return errors.New("missing or unscoped barrier changes")
+			}
+			if err := nativeShot(u, "guide-official-changes"); err != nil {
+				return err
+			}
+			return nativeClick(u, "guideBack")
 		})
 	}, initial)
 }

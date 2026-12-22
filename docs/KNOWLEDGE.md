@@ -2,7 +2,27 @@
 
 维护一位英雄时，先核对他是谁，再核对每个数值来自哪里。比如“狂鼠”的生日是 2 月 29 日，不能因为当前年份没有这一天就把它改成 3 月 1 日。遇到不同来源给出不同数值，先查适用玩法和更新时间，再决定是否修正。
 
-## 五个来源各负责什么
+## 国服技能与历史调整
+
+2026 年 12 月 22 日核对。55 位英雄共 300 条武器、主动、被动和终极技能说明。165 个技能有 341 项改动节选，其中 324 项可以算单值差。覆盖范围是[2025 年 5 月](https://ow.blizzard.cn/news/patch-notes/live/2025/05/)、[2026 年 4 月](https://ow.blizzard.cn/news/patch-notes/live/2026/04/)、[8 月](https://ow.blizzard.cn/news/patch-notes/live/2026/08/)、[9 月](https://ow.blizzard.cn/news/patch-notes/live/2026/09/)、[10 月](https://ow.blizzard.cn/news/patch-notes/live/2026/10/)、[11 月](https://ow.blizzard.cn/news/patch-notes/live/2026/11/)和[12 月](https://ow.blizzard.cn/news/patch-notes/live/2026/12/)的部分公告。每个日期、模式、技能和调整项目算一项，多个项目可能来自同一次技能改动。
+
+### 怎样补一条技能
+
+1. 在[国服英雄页](https://ow.blizzard.cn/heroes/)确认可玩形态、名称和副职责。本次对照的[官网配置](https://ld5.res.netease.com/pc/zt/20241115153332/static/heroConfigs_2ad3a2fc.json)列出 285 项，文件名随官网构建变化。程序运行时不依赖这条带哈希的地址。拉玛刹的形态信息放在效果里，飞天猫的国服页面使用 `jetpackcat`。
+2. 核对补丁里的重做和威能转入基础技能的记录。比如[4 月 15 日补丁](https://ow.blizzard.cn/news/patch-notes/live/2026/04/)确认天使的快速治疗和死神的恐怖扳机成为基础技能。用[新英雄介绍](https://ow.blizzard.cn/news/24246206/index.html)、[飞天猫设计回顾](https://ow.blizzard.cn/news/24265934/index.html)、[探奇机制说明](https://ow.blizzard.cn/news/24226732/index.html)等交叉确认官网列表未单列的机制。被动名称可对照[社区的被动技能索引](https://overwatch.huijiwiki.com/wiki/被动技能)。补录的 15 项也遵循按英雄分组的规则。
+3. 在[技能表](../internal/knowledge/abilities.go)中用名单里的英文标识定位英雄。写清类别、可搜索的效果词、触发条件、作用对象和结束条件。数值随版本变化时放在带日期的调整表。基础技能、威能和角斗领域异能分开。别称只用于检索，不用来给英雄、战绩或补丁认定身份。
+4. 在[国服调整表](../internal/knowledge/ability_history.go)中用同一英雄标识和完整技能名添加记录，新日期在前。保存日期、模式、属性、调整前、调整后和单位。先核对章节，再看改动行是否单独标了 5v5 或 6v6。没有明确区分时标“通用”，不能推定两个模式相同。百分比按原数记录，例如 40% 填 `40` 和 `%`，变为 30% 时差值为 −10 个百分点。多个弹跳数值保留顺序，机制变化保留文字，两者均不计算单一差值。
+5. 新增条目后同步核对日期与计数，并检查[离线测试](../internal/knowledge/abilities_test.go)。在线联测只查表里已有的月份，复核英雄、技能、日期、模式和成对数值。多段值、相同数值对应的不同属性、原文单位及非数值改动仍需阅读原条目。
+
+### 阅读和筛选
+
+输入“温斯顿 屏障发射器”或“安娜 睡针”会定位到相应条目。搜索效果词时按英雄显示结果，选中后优先展示匹配的技能。常用英文技能名先查本地补丁术语表。界面只在请求补丁时按月份联网，不会把检索内容发出去。
+
+点历史表中的一行打开该月、模式和技能的改动。点“查本技能改动”则从最新月份开始。技能标题允许明确的主副攻击、被动或形态后缀，威能和异能提到某技能时不会算进该基础技能的调整。没有标题的修复条目需要明确且唯一的技能名，单字名还需要引号或括号。返回后保留技能和原滚动位置。
+
+优先用当月在线公告或缓存。读取失败且没有当月在线缓存时，才按同月、技能、模式显示离线节选。线上成功但没有匹配结果时不补入本地条目。不能拿历史调整后的数值当成当前属性。刷新只更新在线资料，内置技能表和历史节选随程序构建更新。
+
+## 在线资料与离线名单
 
 | 来源 | 使用的字段 | 核对方法 |
 | --- | --- | --- |
@@ -19,7 +39,7 @@
 - **数值**　缺失和零分开。生命值、护甲、护盾全部已知时才能在本地相加。接口合计与三项之和冲突时不显示合计。资料来源没有版本维度时，不能根据一次改动倒推出完整历史数值。
 - **技能与补丁**　技能在各自分组里按整理后的名称和说明共同去重。[补丁匹配](../internal/knowledge/changes.go)在同一公告、模式和技能下保留第一条相同改动。同日的不同公告、不同模式的同名技能都要保留。没有匹配结果只说明所读页面未检出记录。
 
-副职责的中文名称按[国服副职责说明](https://ow.blizzard.cn/news/24243646/index.html)核对。英文标识没有对应名称时只显示主职责。技能说明在本机做繁简转换，台服的个别用词可能与国服不同。
+副职责的中文名称按[国服副职责说明](https://ow.blizzard.cn/news/24243646/index.html)核对。在线副职责缺失且主职责未变时显示离线副职责。“在线介绍”在本机做繁简转换，个别用词可能与“技能百科”的国服名称不同。
 
 ### 哪些数据会刷新
 
@@ -63,8 +83,20 @@
 在仓库根目录使用 PowerShell 7 运行常规测试。保持在线联测开关关闭，避免常规测试依赖外部站点。
 
 ```powershell
-go test -count=1 ./internal/knowledge ./internal/patchnotes
-go vet ./internal/knowledge
+go test -count=1 ./internal/knowledge ./internal/patchnotes ./internal/desktop
+go vet ./internal/knowledge ./internal/desktop
+```
+
+联网核查改动节选时，单独启用下面的测试。测试按月份复用公告，结果只用于检查，不会改写随包资料。
+
+```powershell
+$previous = $env:OW_TEST_ABILITY_LIVE
+try {
+    $env:OW_TEST_ABILITY_LIVE = '1'
+    go test -count=1 -v -run '^TestAbilityNumbersLive$' ./internal/knowledge
+} finally {
+    $env:OW_TEST_ABILITY_LIVE = $previous
+}
 ```
 
 需要确认 Wikidata 实际可用时，在能联网的环境里单独运行以下测试。它只读哈德逊、堡垒和狂鼠的公开条目及相关日期，分别用于核对多语言标签、未知生日和闰日。用完恢复原来的环境变量。

@@ -37,6 +37,25 @@ func TestFindAndMatches(t *testing.T) {
 	}
 }
 
+func TestSkillAndAliasSearchDoesNotChangeHeroIdentity(t *testing.T) {
+	for query, want := range map[string]string{
+		"猩猩": "winston", "屏障发射器": "winston", "睡针": "ana", "麻醉镖": "ana",
+	} {
+		var got []string
+		for _, h := range Roster() {
+			if Matches(h, query) {
+				got = append(got, h.Key)
+			}
+		}
+		if !slices.Equal(got, []string{want}) {
+			t.Errorf("search %q returned %v, want only %s", query, got, want)
+		}
+		if _, ok := Find(query); ok {
+			t.Errorf("search term %q resolved as an exact hero identity", query)
+		}
+	}
+}
+
 func TestWorkshopMatch(t *testing.T) {
 	h := Hero{English: "Lúcio"}
 	age := 0

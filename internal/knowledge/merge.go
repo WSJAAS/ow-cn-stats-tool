@@ -55,7 +55,8 @@ func Find(name string) (Hero, bool) {
 
 func Matches(h Hero, query string) bool {
 	key := canonical(query)
-	return strings.Contains(canonical(h.Name), key) || strings.Contains(canonical(h.English), key) || strings.Contains(canonical(h.Key), key)
+	return strings.Contains(canonical(h.Name), key) || strings.Contains(canonical(h.English), key) ||
+		strings.Contains(canonical(h.Key), key) || h.SearchLabel(query) != ""
 }
 
 func WorkshopMatch(h Hero, rows []WorkshopHero) (WorkshopHero, bool) {
@@ -143,6 +144,9 @@ func Present(seed Hero, in Inputs, localID string, debug bool, simplify func(str
 			localID = "未匹配"
 		}
 		add("飞天小鱿", "中文名称与本机字典", fmt.Sprintf("英文名 %s 按本地术语表归一为 %s，英雄 GUID %s。离线职责 %s。", seed.English, seed.Name, localID, seed.Role), "")
+		if link := seed.CNHeroURL(); link != "" {
+			add("飞天小鱿", "技能百科", fmt.Sprintf("%s 核对国服英雄页和历史补丁。%d 项基础技能按英雄标识 %s 和技能全名关联，效果说明为本地整理。历史表只列选定的改动，按公告日期和模式保存，比例差值用百分点表示。", AbilityReviewDate, len(kits[seed.Key].skills), seed.Key), link)
+		}
 	}
 	w, stats, ent := in.Workshop, in.Stats, in.Entity
 	birthdayOrigin := "离线快照"

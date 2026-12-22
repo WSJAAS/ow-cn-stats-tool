@@ -10,6 +10,51 @@ import (
 	"ow-cn-stats-tool/internal/patchnotes"
 )
 
+func TestAbilityLinksAndLineModes(t *testing.T) {
+	h, _ := Find("温斯顿")
+	page := patchnotes.Page{Notes: []patchnotes.Note{{
+		Date: "2026-09-09", Sections: []patchnotes.Section{{
+			Mode: "通用", Title: "温斯顿", Lines: []patchnotes.Line{
+				{Kind: "ability", Text: "屏障发射器"},
+				{Kind: "bullet", Text: "冷却时间从12秒缩短至10秒。（5v5）"},
+				{Kind: "bullet", Text: "（6v6）生命值降低25点。"},
+				{Kind: "bullet", Text: "持续时间缩短1秒。"},
+				{Kind: "ability", Text: "特斯拉炮——辅助攻击模式"},
+				{Kind: "bullet", Text: "伤害降低10点。"},
+				{Kind: "ability", Text: "电能快充——次级威能"},
+				{Kind: "bullet", Text: "特斯拉炮的移动速度加成降低3%。"},
+				{Kind: "bullet", Text: "（5v5）与（6v6）均移除这项加成。"},
+			},
+		}},
+	}}}
+	got := Changes(h, page)
+	if len(got) != 6 || got[0].Mode != "5v5" || got[1].Mode != "6v6" || got[2].Mode != "通用" || got[5].Mode != "通用" {
+		t.Fatalf("inline scope leaked or ignored: %+v", got)
+	}
+	for i, name := range []string{"屏障发射器", "屏障发射器", "屏障发射器", "特斯拉炮", ""} {
+		if gotName := h.ChangedAbility(got[i]); gotName != name {
+			t.Errorf("%s linked to %q, want %q", got[i].Text, gotName, name)
+		}
+	}
+}
+
+func TestSkillLinksDoNotInferSharedEffects(t *testing.T) {
+	g, _ := Find("源氏")
+	for _, c := range []Change{
+		{Text: "修复了源氏在阴影中的显示。"},
+		{Text: "“闪”和“影”的动画已经修正。"},
+		{Text: "主要威能会提升“斩”的伤害。"},
+		{Ability: "其他技能", Text: "对“影”的影响发生变化。"},
+	} {
+		if got := g.ChangedAbility(c); got != "" {
+			t.Errorf("unrelated change linked to %s: %+v", got, c)
+		}
+	}
+	if got := g.ChangedAbility(Change{Text: "修复了源氏使用“影”时的碰撞。"}); got != "影" {
+		t.Errorf("quoted skill did not resolve: %q", got)
+	}
+}
+
 func TestChangesFromPatchMarkup(t *testing.T) {
 	notes, err := patchnotes.Parse(strings.NewReader(`
 	<div class="PatchNotes-patch"><h3>离线测试 2026年12月18日</h3>

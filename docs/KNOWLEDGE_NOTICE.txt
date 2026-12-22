@@ -4,4 +4,10 @@
 https://www.wikidata.org/wiki/Wikidata:Licensing
 https://creativecommons.org/publicdomain/zero/1.0/
 
-CC0 仅适用于上述结构化字段。英雄、技能、图标和游戏内容的权利归各自权利人所有。在线查询结果未随百科打包。
+CC0 仅适用于上述结构化字段。英雄、技能、图标和游戏内容的权利归各自权利人所有。
+
+技能百科和国服调整
+
+离线条目包含本地撰写的机制说明及按日期、模式和属性整理的部分改动。可在国服英雄页和相应月份的公告核对。程序没有随包附带网站整页、接口完整响应或在线头像。
+https://ow.blizzard.cn/heroes/
+https://ow.blizzard.cn/news/patch-notes/
