@@ -22,15 +22,16 @@ const base = "https://datamsapi.ds.163.com/v1/a19ld5tool/"
 const dts = "2026"
 
 var (
-	ErrNetwork = errors.New("暂时无法连接网易大神，请检查网络后重试")
-	ErrExpired = errors.New("登录已失效，请重新扫码或更新凭据")
-	ErrBusy    = errors.New("查询较频繁，请稍后再试")
-	ErrPrivate = errors.New("暂无权限查看该数据，请检查生涯可见范围和账号权限")
-	ErrEmpty   = errors.New("没有查到数据，请确认国服战网名和编号")
-	ErrSearch  = errors.New("网易大神没有返回该战网名。可先打开与这个玩家的共同对局，再点名字查询。")
-	ErrFormat  = errors.New("网易大神返回格式发生变化，请稍后重试")
-	ErrAccess  = errors.New("网易大神未能完成查询，请检查账号绑定或稍后重试")
-	ErrPlayer  = errors.New("该玩家的查询信息不完整，请重新输入完整战网名")
+	ErrNetwork  = errors.New("暂时无法连接网易大神，请检查网络后重试")
+	ErrExpired  = errors.New("登录已失效，请重新扫码或更新凭据")
+	ErrBusy     = errors.New("查询较频繁，请稍后再试")
+	ErrActivity = errors.New("当前账号游戏活跃不足，暂时无法查看他人战绩")
+	ErrPrivate  = errors.New("暂无权限查看该数据，请检查生涯可见范围和账号权限")
+	ErrEmpty    = errors.New("没有查到数据，请确认国服战网名和编号")
+	ErrSearch   = errors.New("网易大神没有返回该战网名。可先打开与这个玩家的共同对局，再点名字查询。")
+	ErrFormat   = errors.New("网易大神返回格式发生变化，请稍后重试")
+	ErrAccess   = errors.New("网易大神未能完成查询，请检查账号绑定或稍后重试")
+	ErrPlayer   = errors.New("该玩家的查询信息不完整，请重新输入完整战网名")
 )
 
 type cacheItem struct {
@@ -83,6 +84,20 @@ func (c *Client) pace(ctx context.Context) error {
 		}
 	}
 }
+
+// A 403 can apply to the viewer, not just to the requested profile. Never
+// expose server text or let a denial clear otherwise valid login credentials.
+func activityRestricted(payload object) bool {
+	for _, field := range []string{"errMsg", "message", "msg", "errmsg", "errorMsg"} {
+		text := payload.str(field)
+		if (strings.Contains(text, "游戏活跃不足") || strings.Contains(text, "游戏活跃度不足")) &&
+			(strings.Contains(text, "他人") || strings.Contains(text, "其他玩家")) {
+			return true
+		}
+	}
+	return false
+}
+
 func status(code, msg string) error {
 	msg = strings.ToLower(msg)
 	contains := func(words ...string) bool {
@@ -118,6 +133,8 @@ func Outcome(err error) string {
 		return "expired"
 	case ErrBusy:
 		return "busy"
+	case ErrActivity:
+		return "activity"
 	case ErrPrivate:
 		return "denied"
 	case ErrEmpty, ErrSearch:
@@ -193,17 +210,30 @@ func (c *Client) request(ctx context.Context, path string, q url.Values, body ob
 	}
 	defer resp.Body.Close()
 	httpCode = resp.StatusCode
-	if resp.StatusCode != 200 {
+	if httpCode != http.StatusOK && httpCode != http.StatusForbidden {
 		return nil, status(fmt.Sprint(resp.StatusCode), "")
 	}
+	limit := int64(12 << 20)
+	if httpCode == http.StatusForbidden {
+		limit = 8 << 10
+	}
 	var payload object
-	dec := json.NewDecoder(io.LimitReader(resp.Body, 12<<20))
+	dec := json.NewDecoder(io.LimitReader(resp.Body, limit))
 	dec.UseNumber()
 	if dec.Decode(&payload) != nil {
+		if httpCode == http.StatusForbidden {
+			return nil, ErrPrivate
+		}
 		return nil, ErrFormat
 	}
 	code := payload.str("code")
 	remoteCode, _ = strconv.Atoi(code)
+	if (httpCode == http.StatusForbidden || code == "403") && activityRestricted(payload) {
+		return nil, ErrActivity
+	}
+	if httpCode == http.StatusForbidden {
+		return nil, ErrPrivate
+	}
 	if code == "" && payload["success"] != true {
 		return nil, ErrFormat
 	}

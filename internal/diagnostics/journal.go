@@ -20,7 +20,7 @@ const sizeLimit = 256 << 10
 const keep = 200
 
 var knownSteps = strings.Fields(`startup index window ready dictionary login-panel login-cancelled login-timeout waiting sign-in qr-ready qr-expired qr-refresh qr-missing qr-blocked qr-scanned qr-rejected qr-stalled website web-account web-passport web-qr web-poll web-permission page-loaded page-failed website-confirmed check-roles roles choose unbound authorize authorizing approved retry unavailable validate signed-in manual check logout search card summary matches detail profile hotkey settings mini main clear-history diagnostics shutdown session-lost app-hidden`)
-var knownResults = strings.Fields(`ok waiting warning failed denied expired offline timeout busy invalid empty cancelled cached blocked partial stale retry format unavailable`)
+var knownResults = strings.Fields(`ok waiting warning failed denied activity expired offline timeout busy invalid empty cancelled cached blocked partial stale retry format unavailable`)
 
 type Entry struct {
 	At           time.Time `json:"at"`
