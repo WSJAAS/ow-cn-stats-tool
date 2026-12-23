@@ -81,7 +81,7 @@ func (s *session) handle(line []byte) object {
 	if len(req.Params) > 0 && json.Unmarshal(req.Params, &p) != nil {
 		return failure(req.ID, -32602, "请求参数错误")
 	}
-	info := object{"name": "ow-cn-stats-tool", "version": "0.6.3.2"}
+	info := object{"name": "ow-cn-stats-tool", "version": "0.7.0"}
 	capabilities := object{"tools": object{}}
 	modern := p.Meta.Version != ""
 	if modern && p.Meta.Version != modernVersion {
