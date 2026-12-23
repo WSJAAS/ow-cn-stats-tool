@@ -114,6 +114,106 @@ func TestPatchCalendarFallback(t *testing.T) {
 	}
 }
 
+func TestLatestDoesNotFallBackOnTemporaryFailure(t *testing.T) {
+	for _, status := range []int{429, 503} {
+		requests := 0
+		_, err := Fetch(t.Context(), CN, "", patchWire(func(r *http.Request) (*http.Response, error) {
+			requests++
+			if r.URL.String() == cnCalendar {
+				return patchReply(200, `{"list":[]}`), nil
+			}
+			return patchReply(status, ""), nil
+		}))
+		if err == nil || requests != 2 {
+			t.Errorf("HTTP %d should not probe older months: requests=%d error=%v", status, requests, err)
+		}
+	}
+}
+
+func TestPatchRefreshOnlyRevalidatesTheSameURL(t *testing.T) {
+	const tag = `W/"rev-7"`
+	modified := "Tue, 01 Dec 2026 10:00:00 GMT"
+	fresh, err := Fetch(t.Context(), Global, "", patchWire(func(r *http.Request) (*http.Response, error) {
+		resp := patchReply(200, fakePatch("2026-12-01", "Initial"))
+		resp.Header.Set("ETag", tag)
+		resp.Header.Set("Last-Modified", modified)
+		return resp, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := Refresh(t.Context(), Global, "", &fresh, patchWire(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("If-None-Match") != tag || r.Header.Get("If-Modified-Since") != modified {
+			t.Fatal("missing validators")
+		}
+		return patchReply(304, ""), nil
+	}))
+	if err != nil || len(same.Notes) != 1 || &same.Notes[0] != &fresh.Notes[0] {
+		t.Fatalf("304 should reuse the parsed page: %v", err)
+	}
+	for _, src := range []Source{CN, Global} {
+		_, err := Refresh(t.Context(), src, "2026-12", &same, patchWire(func(r *http.Request) (*http.Response, error) {
+			if r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Modified-Since") != "" {
+				t.Fatal("validator crossed source or URL")
+			}
+			return patchReply(304, ""), nil
+		}))
+		if err == nil {
+			t.Error("unexpected 304 without a matching cache entry")
+		}
+	}
+}
+
+func TestUnchangedCalendarStillChecksMonthlyBody(t *testing.T) {
+	const month = "2026-11"
+	var calendars, pages int
+	wire := patchWire(func(r *http.Request) (*http.Response, error) {
+		tag := r.Header.Get("If-None-Match")
+		switch r.URL.String() {
+		case cnCalendar:
+			calendars++
+			if calendars > 1 {
+				if tag != `"index"` {
+					t.Fatalf("missing calendar tag, got %q", tag)
+				}
+				return patchReply(304, ""), nil
+			}
+			resp := patchReply(200, fmt.Sprintf(`{"list":[{"url":%q}]}`, URL(CN, month)))
+			resp.Header.Set("ETag", `"index"`)
+			return resp, nil
+		case URL(CN, month):
+			pages++
+			if pages > 1 && tag != fmt.Sprintf(`"page-%d"`, pages-1) {
+				t.Fatalf("month tag not isolated, got %q", tag)
+			}
+			resp := patchReply(200, fakePatch(fmt.Sprintf("%s-%02d", month, pages), "Patch"))
+			resp.Header.Set("ETag", fmt.Sprintf(`"page-%d"`, pages))
+			return resp, nil
+		}
+		t.Fatalf("unexpected target %q", r.URL)
+		return nil, errors.New("unreachable")
+	})
+	var previous *Page
+	for i := 1; i <= 3; i++ {
+		page, err := Refresh(t.Context(), CN, "", previous, wire)
+		if err != nil || len(page.Notes) != 1 || page.Notes[0].Date != fmt.Sprintf("%s-%02d", month, i) {
+			t.Fatalf("round %d: stale notes or error %v", i, err)
+		}
+		previous = &page
+	}
+}
+
+func TestCalendarRateLimitStopsRequests(t *testing.T) {
+	var requests int
+	_, err := Fetch(t.Context(), CN, "", patchWire(func(*http.Request) (*http.Response, error) {
+		requests++
+		return patchReply(429, ""), nil
+	}))
+	if err == nil || requests != 1 {
+		t.Fatalf("retry storm on rate limit: %v, %d", err, requests)
+	}
+}
+
 func TestPatchFetchOrderAndMonth(t *testing.T) {
 	body := fakePatch("2026-12-01", "First day") + fakePatch("2026-12-17", "Technical test") + fakePatch("2026-12-17", "Live patch")
 	for _, month := range []string{"", "2026-12", "2026-11"} {

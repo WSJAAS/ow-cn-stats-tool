@@ -29,10 +29,23 @@ const (
 )
 
 type Page struct {
-	Notes []Note
-	URL   string
-	Month string
+	Notes             []Note
+	URL               string
+	Month             string
+	release, calendar validators
 }
+
+type validators struct {
+	etag, modified string
+}
+
+type response struct {
+	body      []byte
+	check     validators
+	unchanged bool
+}
+
+var ErrRateLimited = errors.New("官网请求过于频繁，请稍后重试")
 
 func FirstMonth(src Source) string {
 	switch src {
@@ -105,6 +118,12 @@ func AllowedURL(s string) bool {
 // Fetch resolves the requested month or the publisher's latest live page.
 // Numbered months are exact, including when a missing page serves newer HTML.
 func Fetch(ctx context.Context, src Source, month string, tr http.RoundTripper) (Page, error) {
+	return Refresh(ctx, src, month, nil, tr)
+}
+
+// Refresh can revalidate an already parsed page. A calendar response and a
+// release page are distinct resources, even when both point to the same month.
+func Refresh(ctx context.Context, src Source, month string, previous *Page, tr http.RoundTripper) (Page, error) {
 	if URL(src, month) == "" {
 		return Page{}, errors.New("请选择有效的补丁来源和月份")
 	}
@@ -116,37 +135,64 @@ func Fetch(ctx context.Context, src Source, month string, tr http.RoundTripper) 
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	if src != CN || month != "" {
-		return fetchMonth(ctx, client, src, month)
+		return fetchMonth(ctx, client, src, month, previous)
 	}
-	if latest := calendarMonth(ctx, client); latest != "" {
-		return fetchMonth(ctx, client, CN, latest)
+	latest, calendar, err := calendarMonth(ctx, client, previous)
+	if ctx.Err() != nil {
+		return Page{}, ctx.Err()
+	}
+	if errors.Is(err, ErrRateLimited) {
+		return Page{}, err
+	}
+	if latest != "" {
+		page, err := fetchMonth(ctx, client, CN, latest, previous)
+		if err != nil {
+			return Page{}, err
+		}
+		page.calendar = calendar
+		return page, nil
 	}
 	// Early in a month there may be no notes yet. Use day one for arithmetic
 	// so subtracting a month from March 31 cannot land back in March.
 	now := cnMonth()
-	page, err := fetchMonth(ctx, client, CN, now.Format("2006-01"))
-	if err == nil || ctx.Err() != nil {
+	page, err := fetchMonth(ctx, client, CN, now.Format("2006-01"), previous)
+	if !errors.Is(err, ErrNoNotes) || ctx.Err() != nil {
 		return page, err
 	}
-	return fetchMonth(ctx, client, CN, now.AddDate(0, -1, 0).Format("2006-01"))
+	return fetchMonth(ctx, client, CN, now.AddDate(0, -1, 0).Format("2006-01"), previous)
 }
 
-func calendarMonth(ctx context.Context, client *http.Client) string {
-	data, err := get(ctx, client, cnCalendar, 128<<10)
-	var calendar struct{ List []struct{ URL string } }
-	if err != nil || json.Unmarshal(data, &calendar) != nil || len(calendar.List) == 0 {
-		return ""
+func calendarMonth(ctx context.Context, client *http.Client, previous *Page) (string, validators, error) {
+	var cached validators
+	if previous != nil && previous.Month != "" && previous.URL == URL(CN, previous.Month) {
+		cached = previous.calendar
 	}
-	return monthFromURL(CN, calendar.List[0].URL)
+	data, err := get(ctx, client, cnCalendar, 128<<10, cached)
+	if data.unchanged {
+		// The calendar identifies a month, not its individual announcements.
+		return previous.Month, cached, nil
+	}
+	var calendar struct{ List []struct{ URL string } }
+	if err != nil || json.Unmarshal(data.body, &calendar) != nil || len(calendar.List) == 0 {
+		return "", validators{}, err
+	}
+	return monthFromURL(CN, calendar.List[0].URL), data.check, nil
 }
 
-func fetchMonth(ctx context.Context, client *http.Client, src Source, month string) (Page, error) {
+func fetchMonth(ctx context.Context, client *http.Client, src Source, month string, previous *Page) (Page, error) {
 	link := URL(src, month)
-	data, err := get(ctx, client, link, 4<<20)
+	var cached validators
+	if previous != nil && previous.URL == link && len(previous.Notes) != 0 {
+		cached = previous.release
+	}
+	data, err := get(ctx, client, link, 4<<20, cached)
 	if err != nil {
 		return Page{}, err
 	}
-	notes, err := Parse(bytes.NewReader(data))
+	if data.unchanged {
+		return *previous, nil
+	}
+	notes, err := Parse(bytes.NewReader(data.body))
 	if ctx.Err() != nil {
 		return Page{}, ctx.Err()
 	}
@@ -171,44 +217,64 @@ func fetchMonth(ctx context.Context, client *http.Client, src Source, month stri
 	if len(notes) == 0 {
 		return Page{}, fmt.Errorf("%s · %w", month, ErrNoNotes)
 	}
-	return Page{Notes: notes, URL: link, Month: month}, nil
+	return Page{URL: link, Notes: notes, Month: month, release: data.check}, nil
 }
 
-func get(ctx context.Context, client *http.Client, link string, limit int64) ([]byte, error) {
+func get(ctx context.Context, client *http.Client, link string, limit int64, cached validators) (response, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return response{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil {
-		return nil, errors.New("无效的补丁说明地址")
+		return response{}, errors.New("无效的补丁说明地址")
 	}
 	req.Header.Set("User-Agent", "ow-cn-stats-tool")
+	if cached.etag != "" {
+		req.Header.Set("If-None-Match", cached.etag)
+	}
+	if cached.modified != "" {
+		req.Header.Set("If-Modified-Since", cached.modified)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return response{}, ctx.Err()
 		}
-		return nil, errors.New("暂时无法连接补丁说明官网，请稍后重试")
+		return response{}, errors.New("暂时无法连接补丁说明官网，请稍后重试")
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
+	case http.StatusNotModified:
+		if cached == (validators{}) {
+			return response{}, errors.New("官网未返回可用的补丁内容")
+		}
+		return response{unchanged: true, check: cached}, ctx.Err()
 	case http.StatusNotFound, http.StatusGone:
-		return nil, ErrNoNotes
+		return response{}, ErrNoNotes
 	case http.StatusTooManyRequests:
-		return nil, errors.New("官网请求过于频繁，请稍后重试")
+		return response{}, ErrRateLimited
 	default:
-		return nil, fmt.Errorf("补丁说明官网返回 HTTP %d，请稍后重试", resp.StatusCode)
+		return response{}, fmt.Errorf("补丁说明官网返回 HTTP %d，请稍后重试", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return response{}, ctx.Err()
 		}
-		return nil, errors.New("补丁说明未能加载完整，请重试")
+		return response{}, errors.New("补丁说明未能加载完整，请重试")
 	}
 	if int64(len(data)) > limit {
-		return nil, errors.New("补丁说明页面过大，请在官网查看")
+		return response{}, errors.New("补丁说明页面过大，请在官网查看")
 	}
-	return data, nil
+	out := response{body: data}
+	if token := resp.Header.Get("ETag"); len(token) <= 512 && !strings.ContainsAny(token, "\r\n") {
+		out.check.etag = token
+	}
+	if modified := resp.Header.Get("Last-Modified"); modified != "" {
+		if _, err := http.ParseTime(modified); err == nil {
+			out.check.modified = modified
+		}
+	}
+	return out, nil
 }

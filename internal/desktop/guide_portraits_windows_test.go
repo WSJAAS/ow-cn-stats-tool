@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"ow-cn-stats-tool/internal/config"
 	"ow-cn-stats-tool/internal/knowledge"
@@ -69,6 +70,67 @@ func TestGuideOfficialPortraits(t *testing.T) {
 	u.goBack()
 	if p.ctx != nil {
 		t.Fatal("work not canceled")
+	}
+}
+
+func TestGuidePortraitRefreshKeepsLastGoodImage(t *testing.T) {
+	u := patchCanvas(t)
+	u.openGuide("")
+	p := &u.guide.cache.portraits
+	const oldURL = "https://img.166.net/gameyw-misc/opd/squash/20261201/a.png"
+	const newURL = "https://img.166.net/gameyw-misc/opd/squash/20261201/b.png"
+	original := time.Now().Add(-25 * time.Hour)
+	p.indexed = original
+	p.index = map[string]knowledge.Portrait{"winston": {GUID: "207165582859042825", Icon: oldURL}}
+	previous := &avatarBitmap{}
+	p.images = map[string]guidePhoto{"winston": {bitmap: previous, link: oldURL, loaded: original}}
+	var offline atomic.Bool
+	offline.Store(true)
+	var pictures atomic.Int32
+	var indexes atomic.Int32
+	u.a.publicTransport = avatarTransport(func(r *http.Request) *http.Response {
+		if r.URL.String() == knowledge.PortraitIndexURL {
+			indexes.Add(1)
+			if !offline.Load() {
+				return publicReply(fmt.Sprintf(`[{"name":"温斯顿","heroGuid":"207165582859042825","icon":%q}]`, newURL))
+			}
+		}
+		if r.URL.String() == newURL {
+			pictures.Add(1)
+		}
+		return &http.Response{StatusCode: 503, Body: http.NoBody}
+	})
+	finish := func() {
+		u.a.cleanup.Wait()
+		for len(u.a.queue) != 0 {
+			(<-u.a.queue)()
+		}
+	}
+	u.requestPortrait("winston")
+	finish()
+	if p.indexed != original || p.images["winston"].bitmap != previous || p.retry.IsZero() {
+		t.Fatal("expired index failure discarded the last good portrait")
+	}
+	offline.Store(false)
+	p.retry = time.Time{}
+	u.requestPortrait("winston")
+	finish()
+	u.requestPortrait("winston")
+	finish()
+	u.requestPortrait("winston")
+	finish()
+	photo := p.images["winston"]
+	if pictures.Load() != 1 || photo.bitmap != previous || photo.loaded != original || photo.link != oldURL {
+		t.Fatal("replacement failure lost or redated the image, or caused a retry loop")
+	}
+	if !p.hasFailedImages() {
+		t.Fatal("failed image was not reported")
+	}
+	u.refreshPortraits()
+	u.requestPortrait("winston")
+	finish()
+	if indexes.Load() != 2 || pictures.Load() != 2 || p.images["winston"].bitmap != previous {
+		t.Fatal("manual image retry should keep the index and old bitmap")
 	}
 }
 

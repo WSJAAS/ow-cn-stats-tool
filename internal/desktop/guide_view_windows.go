@@ -44,28 +44,55 @@ func (u *nativeUI) drawGuide(w, h int) {
 		right -= 86
 	}
 	if v.hero.Key == "" {
-		u.right(x+190, 0, right-x-194, 57, 13, u.c.muted, fmt.Sprintf("英雄图鉴  ·  %d 项技能", knowledge.AbilityCount()))
+		p := &v.cache.portraits
+		state, label := fmt.Sprintf("%d 项技能", knowledge.AbilityCount()), "刷新头像"
+		action := u.refreshPortraits
+		if len(p.pending) > 0 {
+			state, action = "加载头像中…", nil
+		} else if !p.retry.IsZero() {
+			state, label = "头像未更新", "重试头像"
+		} else if p.hasFailedImages() {
+			state, label = "部分头像未更新", "重试头像"
+		} else if right-x > 490 && !p.indexed.IsZero() {
+			state += "  ·  头像检查 " + checkedTime(p.indexed)
+		}
+		u.right(x+178, 0, right-x-274, 57, 13, u.c.muted, state)
+		u.button("guideRefreshPortraits", label, right-84, 13, 84, 32, "soft", action)
 		u.drawGuideList(x, 72, width, h-84)
 		return
 	}
 	hist := &v.history
 	refresh := func() { u.loadGuide(true) }
-	state := ""
+	state, label := "", "刷新资料"
+	ink := u.c.sub
 	if v.tab == "changes" {
 		refresh = func() { u.guideMonth(hist.month, true) }
-		state = hist.problem
-		if hist.loading {
-			refresh = nil
-			state = "正在读取改动…"
+		label = "刷新改动"
+		switch {
+		case hist.loading:
+			refresh, state = nil, "正在检查补丁…"
+		case hist.problem != "":
+			state, ink, label = hist.problem, u.c.bad, "重试"
+			if u.patches.cache.limited(hist) {
+				refresh, label = nil, "稍后重试"
+			}
+		case hist.current != nil:
+			state = hist.checkStatus()
 		}
 	} else if v.busy != 0 {
 		refresh = nil
-		state = "正在更新资料…"
+		state = fmt.Sprintf("正在更新资料  %d/%d", v.total-v.busy, v.total)
 	} else if v.partial {
-		state = "部分资料未更新"
+		state, ink, label = "部分资料未更新", u.c.bad, "重试失败项"
+		in := v.cache.inputs[v.hero.Key]
+		if in.StatsAt.IsZero() && in.EntityAt.IsZero() && in.WorkshopAt.IsZero() {
+			state = "在线资料暂不可用"
+		}
+	} else if at := v.cache.inputs[v.hero.Key].StatsAt; !at.IsZero() {
+		state = "在线资料 " + checkedTime(at)
 	}
-	u.right(x+182, 0, right-x-252, 57, 13, u.c.sub, state)
-	u.button("guideRefresh", "刷新", right-58, 13, 58, 32, "soft", refresh)
+	u.right(x+172, 0, right-x-277, 57, 13, ink, state)
+	u.button("guideRefresh", label, right-94, 13, 94, 32, "soft", refresh)
 	u.drawGuideSummary(x, 72, width)
 	u.drawGuideBody(x, 182, width, h-196)
 }
@@ -338,8 +365,11 @@ func (u *nativeUI) guideRows(l *patchLayout) {
 		entry, photo := portraits.index[v.hero.Key], portraits.images[v.hero.Key]
 		if photo.bitmap != nil {
 			field := "icon"
-			if photo.link != entry.Icon {
+			if photo.link != photo.entry.Icon {
 				field = "smallIconUrl"
+			}
+			if !photo.retry.IsZero() || photo.entry != entry {
+				add("新头像暂未取得，仍显示上次成功读取的图片。", "dev")
 			}
 			add(fmt.Sprintf("%s 按英雄名称匹配 GUID %s，%s 读取 %s。", portraits.indexed.Local().Format(time.DateTime), entry.GUID, photo.loaded.Local().Format(time.DateTime), field), "text")
 		} else if len(portraits.pending) > 0 {

@@ -68,7 +68,7 @@ type savedAdjustment struct {
 // A valid online month (including an empty match) always wins. Keep these
 // local facts separate from live Change indexes and their source timestamps.
 func (v *guideView) offlineAdjustments() []savedAdjustment {
-	if v.history.current != nil || v.history.problem == "" || v.history.loading {
+	if v.history.current != nil || v.history.problem == "" {
 		return nil
 	}
 	month := v.history.visibleMonth()
@@ -205,7 +205,8 @@ func (u *nativeUI) drawAbilityBook(x, y, w, h int) {
 	}
 	u.button("guideAbilityHistory", "查本技能改动", x+w-114, y, 108, 31, "soft", func() { u.abilityHistory("", "") })
 	u.pill(x, y+39, 50, 23, 5, u.c.cyanBg, u.c.cyanBg, u.c.cyan, -12, false, s.Kind)
-	u.text(x+61, y+38, w-70, 24, 13, u.c.sub, strings.Join(strings.Fields(s.Effects), "  ·  "))
+	u.text(x+61, y+38, w-244, 24, 13, u.c.sub, strings.Join(strings.Fields(s.Effects), "  ·  "))
+	u.right(x+w-180, y+38, 174, 24, 12, u.c.muted, "内置说明  "+knowledge.AbilityReviewDate)
 	y, h = y+70, h-70
 	l := &v.layout
 	if l.width != w || l.dpi != u.dpi || l.query != s.Name {

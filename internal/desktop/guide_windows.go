@@ -3,7 +3,6 @@
 package desktop
 
 import (
-	"errors"
 	"slices"
 	"time"
 	"unsafe"
@@ -16,10 +15,12 @@ import (
 // A bounded, in-memory cache keyed exclusively by the bundled roster.
 // Untrusted responses, player identifiers and debug projections are never saved.
 type guideCache struct {
-	portraits  guidePortraits
-	inputs     map[string]knowledge.Inputs
-	workshop   []knowledge.WorkshopHero
-	workshopAt time.Time
+	portraits     guidePortraits
+	inputs        map[string]guideInput
+	workshop      []knowledge.WorkshopHero
+	workshopAt    time.Time
+	workshopRetry time.Time
+	workshopReq   reportRequest
 }
 
 type guideEntry uint8
@@ -39,7 +40,7 @@ type guideView struct {
 	book          abilityBook
 	tab, previous string
 	request       reportRequest
-	busy          int
+	busy, total   int
 	partial       bool
 	failedSources []string // debug only; no transport errors
 	profile       knowledge.Profile
@@ -50,7 +51,13 @@ type guideView struct {
 }
 
 func (v *guideView) close() {
+	v.cache.workshopReq.stop()
 	v.cache.portraits.stop()
+	v.leaveHero()
+}
+
+func (v *guideView) leaveHero() {
+	v.cache.portraits.changeView()
 	v.request.stop()
 	v.history.request.stop()
 	*v = guideView{cache: v.cache}
@@ -94,7 +101,7 @@ func (u *nativeUI) backGuide() {
 		u.closePanels()
 	case v.hero.Key != "":
 		entry, query, role, scroll := v.entry, v.query, v.role, v.listScroll
-		v.close()
+		v.leaveHero()
 		v.entry, v.query, v.role = entry, query, role
 		u.scrollPanel = scroll
 		u.redraw()
@@ -153,10 +160,11 @@ func (u *nativeUI) chooseGuide(h knowledge.Hero) {
 	} else if len(v.book.skills) > 0 {
 		v.book.selectSkill(h, v.book.skills[0].Name)
 	}
-	v.cache.portraits.stop()
+	v.cache.portraits.changeView()
 	u.scrollPanel = 0
 	u.destroyEdits()
 	u.loadGuide(false)
+	u.armPublicRefresh()
 }
 
 func (u *nativeUI) guideTab(tab string) {
@@ -181,8 +189,14 @@ func (u *nativeUI) guideTab(tab string) {
 	v.tab = tab
 	v.layout = patchLayout{}
 	u.scrollPanel = 0
-	if tab == "changes" && v.history.source == "" {
-		u.guideMonth("", false)
+	if tab == "changes" {
+		if v.history.source == "" {
+			u.guideMonth("", false)
+		} else {
+			u.updateGuideMonth(false)
+		}
+	} else if tab != "trace" {
+		u.loadGuide(false)
 	}
 	u.redraw()
 }
@@ -209,110 +223,21 @@ func (u *nativeUI) presentGuide() {
 	if u.a.debug && u.a.catalog != nil {
 		id = u.a.catalog.HeroID(v.hero.Name)
 	}
-	v.profile, v.trace = knowledge.Present(v.hero, v.cache.inputs[v.hero.Key], id, u.a.debug, simplified)
-	v.layout = patchLayout{}
+	in := v.cache.inputs[v.hero.Key]
+	v.partial, v.failedSources = false, nil
+	for part, retry := range in.retryAt {
+		if !retry.IsZero() {
+			v.partial = true
+			if u.a.debug {
+				v.failedSources = append(v.failedSources, guideProviders[part])
+			}
+		}
+	}
+	v.profile, v.trace = knowledge.Present(v.hero, in.Inputs, id, u.a.debug, simplified)
+	if v.tab != "changes" && v.tab != "book" {
+		v.layout = patchLayout{}
+	}
 	u.redraw()
-}
-
-// Do not wait for the slowest provider to show a result. Apply only on the
-// window thread, checking the selection's lifetime *after* leaving the queue.
-func (u *nativeUI) loadGuide(force bool) {
-	v, a := &u.guide, u.a
-	h := v.hero
-	if u.panel != "guide" || h.Key == "" || v.busy != 0 {
-		return
-	}
-	if v.cache.inputs == nil {
-		v.cache.inputs = make(map[string]knowledge.Inputs)
-	}
-	in := v.cache.inputs[h.Key]
-	v.partial = false
-	v.failedSources = nil
-	failed := func(source string) {
-		v.partial = true
-		if a.debug {
-			v.failedSources = append(v.failedSources, source)
-		}
-	}
-	if force {
-		p := &v.cache.portraits
-		p.retry = time.Time{}
-		if p.images[h.Key].bitmap == nil {
-			delete(p.images, h.Key)
-		}
-	}
-	ctx := v.request.start(u.ctx)
-	tr := a.publicTransport
-	type apply func(*knowledge.Inputs) bool
-	start := func(source string, fetch func() apply) {
-		v.busy++
-		a.cleanup.Add(1)
-		go func() {
-			defer a.cleanup.Done()
-			accept := fetch()
-			a.postWorker(ctx, func() {
-				if ctx.Err() != nil || a.quitting || u.panel != "guide" || v.hero.Key != h.Key {
-					return
-				}
-				cur := v.cache.inputs[h.Key]
-				if accept == nil || !accept(&cur) {
-					failed(source)
-				}
-				v.cache.inputs[h.Key] = cur
-				v.busy--
-				if v.busy == 0 {
-					v.request.stop()
-				}
-				u.presentGuide()
-			})
-		}()
-	}
-	if force || time.Since(in.StatsAt) >= 15*time.Minute {
-		start("OverFast", func() apply {
-			stats, err := knowledge.FetchStats(ctx, h, tr)
-			if err != nil {
-				return nil
-			}
-			at := time.Now()
-			return func(data *knowledge.Inputs) bool { data.Stats, data.StatsAt = stats, at; return true }
-		})
-	}
-	if force || time.Since(in.EntityAt) >= time.Hour {
-		start("Wikidata", func() apply {
-			entity, err := knowledge.FetchEntity(ctx, h, tr)
-			if err != nil {
-				return nil
-			}
-			at := time.Now()
-			return func(data *knowledge.Inputs) bool { data.Entity, data.EntityAt = entity, at; return true }
-		})
-	}
-	match := func(data *knowledge.Inputs) bool {
-		row, ok := knowledge.WorkshopMatch(h, v.cache.workshop)
-		if ok {
-			data.Workshop, data.WorkshopAt = row, v.cache.workshopAt
-		}
-		return ok
-	}
-	if force || time.Since(v.cache.workshopAt) >= time.Hour {
-		start("Workshop.codes", func() apply {
-			rows, err := knowledge.FetchWorkshop(ctx, tr)
-			if err != nil {
-				return nil
-			}
-			at := time.Now()
-			return func(data *knowledge.Inputs) bool { v.cache.workshop, v.cache.workshopAt = rows, at; return match(data) }
-		})
-	} else {
-		if !match(&in) {
-			failed("Workshop.codes")
-		}
-		v.cache.inputs[h.Key] = in
-	}
-	if v.busy == 0 {
-		v.request.stop()
-	}
-	u.presentGuide()
 }
 
 // The current Chinese month is requested only when the reader opens changes.
@@ -322,60 +247,47 @@ func (u *nativeUI) guideMonth(month string, force bool) {
 }
 
 func (u *nativeUI) readGuideMonth(month string, force bool, mode string) {
-	v, a := &u.guide, u.a
+	v := &u.guide
 	if u.panel != "guide" || v.tab != "changes" || patchnotes.URL(patchnotes.CN, month) == "" {
 		return
 	}
 	hist := &v.history
-	hist.request.stop()
-	p := u.patches.cached(patchnotes.CN, month)
-	if force && month == hist.month {
-		mode = hist.mode
+	same := hist.source == patchnotes.CN && hist.month == month
+	if !same {
+		hist.request.stop()
+		*hist = patchView{source: patchnotes.CN, month: month, current: u.patches.cached(patchnotes.CN, month)}
 	}
-	*hist = patchView{source: patchnotes.CN, month: month, current: p, mode: mode}
-	update := func() {
-		v.changes = nil
-		if hist.current != nil {
-			v.changes = knowledge.Changes(v.hero, hist.current.Page)
-		}
-		if (hist.current != nil || hist.problem != "") && !slices.Contains(v.modes(), hist.mode) {
-			hist.mode = ""
-		}
-		v.layout = patchLayout{}
+	if !same || !force {
+		hist.mode = mode
+		u.scrollPanel = 0
+		v.updateChanges()
 		u.redraw()
 	}
-	u.scrollPanel = 0
-	update()
-	if !force && p != nil && (month != "" && month < patchNow() || time.Since(p.loaded) < 15*time.Minute) {
-		return
+	u.updateGuideMonth(force)
+}
+
+func (u *nativeUI) updateGuideMonth(force bool) {
+	v := &u.guide
+	u.fetchPatchPage(&v.history, force, func(next *patchMonth) {
+		if next != nil {
+			v.history.current = next
+		}
+		v.updateChanges()
+	})
+}
+
+func (v *guideView) updateChanges() {
+	hist := &v.history
+	v.changes = nil
+	if hist.current != nil {
+		v.changes = knowledge.Changes(v.hero, hist.current.Page)
 	}
-	ctx := hist.request.start(u.ctx)
-	hist.loading = true
-	a.cleanup.Add(1)
-	go func() {
-		defer a.cleanup.Done()
-		data, err := patchnotes.Fetch(ctx, patchnotes.CN, month, a.publicTransport)
-		a.postWorker(ctx, func() {
-			if ctx.Err() != nil || a.quitting || u.panel != "guide" {
-				return
-			}
-			hist.request.stop()
-			hist.loading = false
-			if err != nil {
-				hist.problem = "读取失败，请稍后刷新"
-				if errors.Is(err, patchnotes.ErrNoNotes) {
-					hist.problem = "该月没有补丁记录"
-				}
-				if hist.current != nil {
-					hist.problem = "刷新失败，保留上次结果"
-				}
-			} else {
-				hist.current = &patchMonth{Page: data, source: patchnotes.CN, latest: month == "" || p != nil && p.latest && month == patchNow(), loaded: time.Now()}
-				u.patches.remember(hist.current)
-			}
-			update()
-		})
-	}()
+	if (hist.current != nil || hist.problem != "") && !slices.Contains(v.modes(), hist.mode) {
+		hist.mode = ""
+	}
+	if v.tab == "changes" || v.tab == "trace" {
+		v.layout = patchLayout{}
+	}
 }
 
 func (v *guideView) modes() []string {

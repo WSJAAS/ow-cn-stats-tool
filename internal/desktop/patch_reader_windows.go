@@ -34,12 +34,24 @@ func (u *nativeUI) drawPatches(w, h int) {
 			}
 		})
 	}
-	u.button("patchLatest", "最新", right-152, 13, 50, 32, "soft", func() { u.loadPatches(v.source, "", true) })
-	var reload func()
-	if !v.loading {
-		reload = u.refreshPatches
+	latest := func() { u.loadPatches(v.source, "", true) }
+	if v.loading && v.month == "" {
+		latest = nil
 	}
-	u.button("patchReload", "刷新", right-98, 13, 50, 32, "soft", reload)
+	u.button("patchLatest", "最新", right-152, 13, 50, 32, "soft", latest)
+	var reload func()
+	label := "刷新"
+	if v.cache.limited(v) {
+		label = "稍候"
+	} else if !v.loading && !v.translating {
+		reload = u.refreshPatches
+		if v.problem != "" {
+			label = "重试"
+		}
+	} else if v.loading {
+		label = "刷新中"
+	}
+	u.button("patchReload", label, right-98, 13, 50, 32, "soft", reload)
 	u.button("patchSite", "官网", right-46, 13, 46, 32, "link", func() {
 		link := patchnotes.URL(v.source, v.month)
 		if v.current != nil {
@@ -55,11 +67,11 @@ func (u *nativeUI) drawPatches(w, h int) {
 	if n == nil {
 		u.maxScroll, u.scrollPanel = 0, 0
 		label := "正在读取官网补丁说明…"
-		if v.problem != "" {
+		if !v.loading && v.problem != "" {
 			label = v.problem
 		}
 		u.center(x+12, h/2, w-24, 30, 15, u.c.sub, label)
-		if !v.loading {
+		if reload != nil {
 			u.button("patchRetry", "重新加载", x+w/2-48, h/2+40, 96, 32, "active", reload)
 		}
 		return
@@ -90,7 +102,21 @@ func (u *nativeUI) drawPatchList(x, y, w, h int) {
 		return
 	}
 	count := len(v.current.Notes)
-	u.text(x+14, y+54, w-28, 26, 12, u.c.muted, fmt.Sprintf("版本历史  ·  %d 条", count))
+	// Keeping status in the existing sidebar row prevents a failed check
+	// from moving the announcement text or changing the scroll range.
+	if v.problem != "" && !v.loading {
+		u.text(x+12, y+54, w-24, 26, 12, u.c.bad, v.problem)
+	} else {
+		u.text(x+12, y+54, 54, 26, 12, u.c.muted, fmt.Sprintf("共 %d 条", count))
+		status, ink := v.checkStatus(), u.c.muted
+		if v.loading {
+			status = "检查中…"
+		} else if v.notice == "有新公告" {
+			ink = u.c.accent
+		}
+		u.right(x+66, y+54, w-78, 26, 12, ink, status)
+	}
+	u.hit("patchChecked", "上次成功检查 "+v.current.loaded.Local().Format("2006-01-02 15:04:05"), x+8, y+54, w-16, 26, nil)
 	rows := max(1, (h-88)/64)
 	if rows < count {
 		rows = max(1, (h-126)/64)
@@ -109,7 +135,11 @@ func (u *nativeUI) drawPatchList(x, y, w, h int) {
 		}
 		u.monoText(x+18, yy+4, w-35, 25, -15, ink, note.Date)
 		if i == 0 && v.current.latest {
-			u.right(x+w-66, yy+5, 46, 23, -11, u.c.accent, "最新")
+			badge, color := "最新", u.c.accent
+			if v.problem != "" || v.loading && v.needsUpdate() {
+				badge, color = "缓存", u.c.muted
+			}
+			u.right(x+w-66, yy+5, 46, 23, -11, color, badge)
 		}
 		u.text(x+18, yy+29, w-36, 23, 12, u.c.sub, patchKind(note))
 	}
@@ -194,14 +224,8 @@ func (u *nativeUI) drawPatchFilters(x, y, w int, n *patchnotes.Note) int {
 		}
 	}
 	y += 38
-	if v.problem != "" {
-		u.text(x, y, w, 24, 12, u.c.bad, v.problem)
-		y += 26
-	}
 	hint, ink := "", u.c.muted
 	switch {
-	case v.loading:
-		hint = "正在刷新官网补丁说明…"
 	case v.translating:
 		hint = "正在翻译，原文仍可阅读…"
 	case v.translated && v.current.translationIssue != "":

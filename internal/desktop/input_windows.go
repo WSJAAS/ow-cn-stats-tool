@@ -346,6 +346,14 @@ func (u *nativeUI) key(m *winMessage) bool {
 func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 	hwnd := u.a.hwnd
 	switch msg {
+	case 0x0006: // WM_ACTIVATE
+		if u.panel == "guide" || u.panel == "patches" {
+			if w&0xffff == 0 {
+				u.timer(publicTimer, 0)
+			} else {
+				u.timer(publicTimer, 150) // Let activation and WM_SIZE finish before checking visibility.
+			}
+		}
 	case 0xf:
 		u.paint()
 		return 0, true
@@ -395,6 +403,8 @@ func (u *nativeUI) message(msg uint32, w, l uintptr) (uintptr, bool) {
 		}
 		u.timer(w, 0)
 		switch w {
+		case publicTimer:
+			u.checkVisiblePublicPage()
 		case updateTimer:
 			u.autoCheckUpdates()
 		case lookupTimer:
