@@ -101,8 +101,11 @@ func TestPatchFailureCooldownAndExplicitRetry(t *testing.T) {
 	wire.offline.Store(false)
 	u.guideMonth("", true)
 	settlePublic(t, u)
-	if u.guide.history.problem != "" || !u.guide.history.current.loaded.After(current.loaded) {
-		t.Fatal("retry did not bypass the delay")
+	// Two simulated reads can finish in the same Windows clock tick. Verify
+	// the calendar + body round trips and replacement instead of elapsed time.
+	retried := u.guide.history.current
+	if wire.patch.Load() != count+2 || u.guide.history.problem != "" || retried == nil || retried == current || retried.loaded.Before(current.loaded) {
+		t.Fatalf("retry did not bypass the delay: requests=%d, problem=%q", wire.patch.Load()-count, u.guide.history.problem)
 	}
 }
 
